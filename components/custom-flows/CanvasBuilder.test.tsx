@@ -152,6 +152,26 @@ describe('canvas cards and connections (#1566 F2/F3/F12)', () => {
     expect(canvas.querySelector('.react-flow__controls-fitview')).toBeTruthy();
     for (const control of canvas.querySelectorAll('.react-flow__controls button')) expect(control.tagName).toBe('BUTTON');
   });
+  it('keeps the start card apart from steps whose ids look like it (Graphify P2 on #1797)', async () => {
+    const clash = { id: 'clash', name: 'Clashing ids', status: 'draft', greeting: 'Hi', fallback_message: 'Sorry', entry_keyword: 'CLASH', start_node: '__start__', nodes: [
+      { id: '__start__', type: 'message', text: 'First step', next: 'start' },
+      { id: 'start', type: 'message', text: 'Second step', next: null },
+    ] };
+    flows.push({ id: 'clash', version: 1, definition: clash as unknown as Flow, published_definition: null, published_version: null });
+    await openFlow('Clashing ids');
+    await toCanvas();
+    const canvas = screen.getByTestId('flow-canvas');
+    await waitFor(() => expect(within(canvas).getAllByText('Second step').length).toBeGreaterThan(0));
+    // Three distinct cards: the start card and both steps, each with its own id.
+    const ids = [...canvas.querySelectorAll('.react-flow__node')].map(node => node.getAttribute('data-id'));
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    expect(within(canvas).getAllByText('First step').length).toBeGreaterThan(0);
+    expect(within(canvas).getByText('CLASH')).toBeTruthy();
+    // The start arrow and the step arrow both render.
+    await waitFor(() => expect(canvas.querySelector('[data-id="start-edge"]')).toBeTruthy());
+    expect(canvas.querySelector('[data-id="__start__-next"]')).toBeTruthy();
+  });
   it('shows the empty-keyword wording on the start card', async () => {
     await openFlow('No word yet');
     await toCanvas();
@@ -170,6 +190,20 @@ describe('same actions and limits from canvas view (#1566 F4/F6/F7)', () => {
     expect(posts[0].action).toBe('save');
     expect(posts[0].definition.nodes).toHaveLength(3);
     expect(posts[0].definition.nodes.at(-1)).toMatchObject({ type: 'message', text: '' });
+  });
+  it('lights the canvas up as a drop target while a palette step is dragged (Graphify P3 on #1797)', async () => {
+    await openFlow();
+    await toCanvas();
+    const canvas = screen.getByTestId('flow-canvas');
+    expect(canvas.getAttribute('data-drop-ready')).toBeNull();
+    const data: Record<string, string> = {};
+    const transfer = { get types() { return Object.keys(data); }, setData(type: string, value: string) { data[type] = value; }, getData(type: string) { return data[type] ?? ''; }, effectAllowed: 'all', dropEffect: 'none' };
+    const chip = screen.getByRole('button', { name: /Send a message/ });
+    fireEvent.dragStart(chip, { dataTransfer: transfer });
+    expect(canvas.getAttribute('data-drop-ready')).toBe('true');
+    expect(canvas.className).toContain('border-dashed');
+    fireEvent.dragEnd(chip, { dataTransfer: transfer });
+    expect(canvas.getAttribute('data-drop-ready')).toBeNull();
   });
   it('Try it posts the same preview action from canvas view', async () => {
     await openFlow();

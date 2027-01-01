@@ -105,25 +105,28 @@ function StartNode({ data }: NodeProps<Node<{ draft: EditableFlow; startLabel: s
 }
 
 const nodeTypes = { step: StepNode, start: StartNode };
-const START_ID = '__start__';
+// React Flow ids: steps are namespaced so no merchant step id (any string) can equal the start card's.
+const START_ID = 'start';
+const stepNodeId = (id: string) => `step:${id}`;
+const stepIdOf = (nodeId: string) => nodeId.slice('step:'.length);
 
 function buildEdges(draft: EditableFlow, startId: string | undefined): Edge[] {
   const ids = new Set(draft.nodes.map(node => node.id));
   const edges: Edge[] = [];
   const marker = { type: MarkerType.ArrowClosed, width: 18, height: 18, color: '#B794F6' };
   const style = { stroke: '#B794F6', strokeWidth: 2 };
-  if (startId && ids.has(startId)) edges.push({ id: 'start-edge', source: START_ID, sourceHandle: 'start', target: startId, style: { stroke: '#25D366', strokeWidth: 2 }, markerEnd: { ...marker, color: '#25D366' } });
+  if (startId && ids.has(startId)) edges.push({ id: 'start-edge', source: START_ID, sourceHandle: 'start', target: stepNodeId(startId), style: { stroke: '#25D366', strokeWidth: 2 }, markerEnd: { ...marker, color: '#25D366' } });
   for (const node of draft.nodes) {
     if (node.type === 'handoff') continue;
     if (node.type === 'menu') {
       node.options.forEach((option, index) => {
-        if (option.next && ids.has(option.next)) edges.push({ id: `${node.id}-option-${index}`, source: node.id, sourceHandle: `option-${index}`, target: option.next, style, markerEnd: marker });
+        if (option.next && ids.has(option.next)) edges.push({ id: `${node.id}-option-${index}`, source: stepNodeId(node.id), sourceHandle: `option-${index}`, target: stepNodeId(option.next), style, markerEnd: marker });
       });
       continue;
     }
     // Same runtime rules as the engine: a lookup with no next returns to the start step.
     const next = node.type === 'lookup' ? node.next || startId : node.next;
-    if (next && ids.has(next)) edges.push({ id: `${node.id}-next`, source: node.id, sourceHandle: 'next', target: next, style, markerEnd: marker });
+    if (next && ids.has(next)) edges.push({ id: `${node.id}-next`, source: stepNodeId(node.id), sourceHandle: 'next', target: stepNodeId(next), style, markerEnd: marker });
   }
   return edges;
 }
@@ -143,9 +146,11 @@ interface CanvasProps {
   onConnectStep?: (sourceId: string, handle: string, targetId: string) => void;
   /** A card was dragged: the full position map to persist in the draft. */
   onLayoutChange?: (positions: Record<string, { x: number; y: number }>) => void;
+  /** A palette step is being dragged: light the canvas up as a drop target, as list view lights its drop zones. */
+  paletteDragging?: boolean;
 }
 
-function Canvas({ draft, editable, textEditable = editable, busy = false, openSteps, onToggleStep, onDropStep, onConnectStep, onLayoutChange }: CanvasProps) {
+function Canvas({ draft, editable, textEditable = editable, busy = false, openSteps, onToggleStep, onDropStep, onConnectStep, onLayoutChange, paletteDragging = false }: CanvasProps) {
   const { screenToFlowPosition } = useReactFlow();
   const startId = draft.start_node ?? draft.nodes[0]?.id;
   const positions = useMemo(() => computeLayout(draft), [draft]);
@@ -159,7 +164,7 @@ function Canvas({ draft, editable, textEditable = editable, busy = false, openSt
     setNodes([
       { id: START_ID, type: 'start', position: { x: 0, y: 0 }, draggable: false, selectable: false, data: { draft, startLabel } },
       ...draft.nodes.map((node, index) => ({
-        id: node.id, type: 'step', position: positions[node.id] ?? { x: 0, y: 0 }, draggable: canEdit,
+        id: stepNodeId(node.id), type: 'step', position: positions[node.id] ?? { x: 0, y: 0 }, draggable: canEdit,
         data: { draft, node, index, startId, open: textEditable && openSteps.includes(node.id), textEditable, editable: canEdit, onToggleStep } satisfies StepData,
       })),
     ]);
@@ -167,7 +172,8 @@ function Canvas({ draft, editable, textEditable = editable, busy = false, openSt
   const edges = useMemo(() => buildEdges(draft, startId), [draft, startId]);
 
   const paletteDrag = (event: DragEvent) => canEdit && hasDragType(event.dataTransfer?.types, NEW_STEP_TYPE);
-  return <div data-testid="flow-canvas" className="h-[36rem] overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900"
+  const dropReady = canEdit && paletteDragging;
+  return <div data-testid="flow-canvas" data-drop-ready={dropReady || undefined} className={`h-[36rem] overflow-hidden rounded-2xl border bg-white dark:bg-gray-900 ${dropReady ? 'border-dashed border-brand ring-2 ring-brand/40 dark:border-brand-300' : 'border-gray-200 dark:border-gray-700'}`}
     onDragOver={event => { if (paletteDrag(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
     onDrop={event => {
       if (!paletteDrag(event)) return;
@@ -180,11 +186,11 @@ function Canvas({ draft, editable, textEditable = editable, busy = false, openSt
       onNodesChange={(changes => setNodes(current => changes.applyTo(current))) satisfies OnNodesChange<Node>}
       onNodeDragStop={(_, node) => {
         if (!canEdit || node.id === START_ID) return;
-        onLayoutChange?.({ ...positions, [node.id]: { x: Math.round(node.position.x), y: Math.round(node.position.y) } });
+        onLayoutChange?.({ ...positions, [stepIdOf(node.id)]: { x: Math.round(node.position.x), y: Math.round(node.position.y) } });
       }}
       onConnect={(connection: Connection) => {
         if (!canEdit || !connection.source || !connection.target || connection.source === START_ID || connection.target === START_ID) return;
-        onConnectStep?.(connection.source, connection.sourceHandle ?? 'next', connection.target);
+        onConnectStep?.(stepIdOf(connection.source), connection.sourceHandle ?? 'next', stepIdOf(connection.target));
       }}
       nodesDraggable={canEdit} nodesConnectable={canEdit} elementsSelectable={!busy}
       deleteKeyCode={null} multiSelectionKeyCode={null} selectionKeyCode={null}

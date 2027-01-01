@@ -94,7 +94,8 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   const [entryRows, setEntryRows] = useState<Record<string, EntryRow[]>>({});
   const [draftEntry, setDraftEntry] = useState<{ nodeId: string; data: Record<string, unknown> } | null>(null);
   const [liveQuery, setLiveQuery] = useState('');
-  const tableDirty = listEditorDirty || Object.values(entryDirty).some(Boolean);
+  const entriesDirty = Object.values(entryDirty).some(Boolean);
+  const tableDirty = listEditorDirty || entriesDirty;
   // 'gallery' only shows the picture cards; a choice opens the setup form.
   const [setup,setSetup] = useState<SetupChoice|'gallery'|null>(null);
   // #1641: Ace's plan for the setup form, and the flow Ace made (its note shows while it is open).
@@ -568,13 +569,14 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
               <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{editable ? 'Each button leads to a step. Select Edit to change its words, and fill your lists right on their steps.' : 'Built from your sections. Select Edit to change any words, and fill your lists right on their steps.'}</p>
             </div>
             <div role="group" aria-label="Builder view" className="flex items-center gap-1 rounded-lg border border-gray-300 bg-white p-0.5 dark:border-gray-600 dark:bg-gray-800">
-              <button type="button" aria-pressed={view === 'list'} className={viewToggleClass(view === 'list')} onClick={() => chooseView('list')}>List view</button>
-              <button type="button" aria-pressed={view === 'canvas'} className={viewToggleClass(view === 'canvas')} onClick={() => chooseView('canvas')}>Canvas view</button>
+              {/* An unsaved list entry lives in ListEntries' own state; switching views would unmount it and lose it. */}
+              <button type="button" aria-pressed={view === 'list'} disabled={entriesDirty} className={viewToggleClass(view === 'list')} onClick={() => chooseView('list')}>List view</button>
+              <button type="button" aria-pressed={view === 'canvas'} disabled={entriesDirty} className={viewToggleClass(view === 'canvas')} onClick={() => chooseView('canvas')}>Canvas view</button>
             </div>
           </div>
           {view === 'canvas'
             ? <CanvasBuilder draft={draft} editable={editable} textEditable busy={busy} openSteps={openSteps} onToggleStep={toggleStep} renderEditor={stepEditor} renderEntries={entriesFor}
-              onDropStep={(type, position) => { setPaletteDragging(false); add(type, undefined, position); }} onConnectStep={connectStep} onLayoutChange={moveCards} />
+              onDropStep={(type, position) => { setPaletteDragging(false); add(type, undefined, position); }} onConnectStep={connectStep} onLayoutChange={moveCards} paletteDragging={paletteDragging} />
             : <FlowMap draft={draft} editable={editable} textEditable busy={busy} openSteps={openSteps} onToggleStep={toggleStep} renderEditor={stepEditor} renderEntries={entriesFor} paletteDragging={paletteDragging}
               onDropStep={(type, branchOf) => { setPaletteDragging(false); add(type, branchOf); }} onMoveStep={moveStep} />}
         </fieldset>
