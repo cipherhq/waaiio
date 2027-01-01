@@ -175,6 +175,8 @@ export async function authorizeAndFinalize(
   verified: VerifiedPaymentResult,
   processPayment: (supabase: SupabaseClient, payment: {
     id: string; amount: number;
+    /** #1760 S4a: the loaded payment row's own business, for payments with no linked entity. */
+    business_id?: string | null;
     booking_id: string | null; invoice_id: string | null; campaign_id: string | null;
     reservation_id: string | null; order_id: string | null;
     metadata: Record<string, unknown> | null; gateway_fee: number;
@@ -362,6 +364,7 @@ export async function authorizeAndFinalize(
 
 type ProcessPaymentCallback = (supabase: SupabaseClient, payment: {
   id: string; amount: number;
+  business_id?: string | null;
   booking_id: string | null; invoice_id: string | null; campaign_id: string | null;
   reservation_id: string | null; order_id: string | null;
   metadata: Record<string, unknown> | null; gateway_fee: number;
@@ -399,10 +402,10 @@ export async function resumeSuccessfulPaymentFinalization(
 ): Promise<PaymentLifecycleResult> {
   const logPrefix = '[PAY-AUTHORITY direct-resume]';
 
-  // Load payment by ID
+  // Load payment by ID (#1760 S4a: business_id reaches Stage 2 on this path too)
   const { data: payment, error: paymentError } = await supabase
     .from('payments')
-    .select('id, amount, currency, gateway, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
+    .select('id, business_id, amount, currency, gateway, status, booking_id, invoice_id, campaign_id, reservation_id, order_id, metadata, gateway_fee, finalization_completed_at, payment_authority_version, fee_policy_version, config_version_id, transaction_category, fee_basis')
     .eq('id', paymentId)
     .single();
 
@@ -559,6 +562,7 @@ async function executeStage2Through3(
   supabase: SupabaseClient,
   payment: {
     id: string; amount: number; currency?: string; gateway?: string; status?: string;
+    business_id?: string | null;
     booking_id: string | null; invoice_id: string | null; campaign_id: string | null;
     reservation_id: string | null; order_id: string | null;
     metadata: Record<string, unknown> | null; gateway_fee: number;
@@ -716,6 +720,8 @@ async function executeStage2Through3(
     finalizationResult = await processPayment(supabase, {
       id: payment.id,
       amount: payment.amount,
+      // #1760 S4a: from the row loaded above (Stage 1 selects business_id).
+      business_id: payment.business_id ?? null,
       booking_id: claim.booking_id || null,
       invoice_id: claim.invoice_id || null,
       campaign_id: claim.campaign_id || null,

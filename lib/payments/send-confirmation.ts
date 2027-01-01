@@ -270,6 +270,11 @@ export async function sendProactiveConfirmation(
   let receiptBalanceDue: number | undefined;
   // M557: a table booking names its package and minimum spend (empty for other bookings).
   let tableOfferText: string[] = [];
+  // #1760 S16a: a Scan to Pay payment (payment link, no entity, no payer profile). Its shop is the
+  // payment row's own business; its only customer message is the email receipt, when one was typed.
+  let scanToPay = false;
+  let scanToPayEmail: string | null = null;
+  let scanToPayLogoUrl: string | undefined;
 
   // ── 1. Resolve customer + business from booking ──
   if (payment.booking_id) {
@@ -527,6 +532,40 @@ export async function sendProactiveConfirmation(
       }
     }
 
+    // #1760 S16a: Scan to Pay link-only case.
+    if (!canonicalOrderId && !paymentFull?.user_id && isLinkOnlyPayment(payment, meta)) {
+      const linkOnly = await resolveScanToPay(supabase, payment.id, meta);
+      if (linkOnly.status === 'lookup_failed') {
+        logger.warn(`${logPrefix} Scan to Pay confirmation lookup failed — releasing for retry`);
+        await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
+        return { status: 'retryable_failed', retryable: true, reason: 'scan_to_pay_lookup_failed' };
+      }
+      if (linkOnly.status === 'mismatch') {
+        // Critical: the payment's business and its link's business disagree, or the link is
+        // missing. Nothing is sent to anyone; the confirmation ends without a message.
+        logger.error(`${logPrefix} Scan to Pay payment/link business mismatch — nothing sent`);
+        reportFailure(new Error('scan_to_pay_business_mismatch'), {
+          area: 'payment_success', op: 'scan_to_pay_confirmation', paymentId: payment.id, level: 'error',
+        });
+        const { data: term, error: termError } = await supabase.rpc('terminate_payment_confirmation', {
+          p_payment_id: payment.id, p_claim_token: claimToken, p_terminal_reason: 'not_deliverable',
+        });
+        if (termError || !term || !(term.terminated === true || term.already_terminated === true)) {
+          return { status: 'retryable_failed', retryable: true, reason: 'termination_rpc_failed' };
+        }
+        return { status: 'not_deliverable', retryable: false, reason: 'scan_to_pay_business_mismatch' };
+      }
+      scanToPay = true;
+      businessId = linkOnly.businessId;
+      businessName = linkOnly.businessName || businessName;
+      if (linkOnly.countryCode) countryCode = linkOnly.countryCode as CountryCode;
+      serviceName = linkOnly.linkTitle || 'Payment';
+      referenceCode = linkOnly.reference;
+      scanToPayEmail = linkOnly.customerEmail;
+      scanToPayLogoUrl = linkOnly.logoUrl;
+      receiptBuyerName = linkOnly.customerName;
+    }
+
     if (!customerPhone && paymentFull?.user_id) {
       const { data: profile } = await supabase
         .from('profiles')
@@ -584,7 +623,8 @@ export async function sendProactiveConfirmation(
       guestEmail = emailBooking?.guest_email || null;
       customerEmail = guestEmail;
     }
-    if (!guestEmail) {
+    // #1760 S16a: a Scan to Pay payment still owes the shop its notices, with or without an email.
+    if (!guestEmail && !scanToPay) {
       logger.warn(`${logPrefix} Proactive confirmation skipped — no phone or email`);
       // Atomic claim-fenced termination (v13): sets confirmation_terminal_reason + clears claim
       const { data: termResult, error: termError } = await supabase.rpc('terminate_payment_confirmation', {
@@ -825,18 +865,22 @@ export async function sendProactiveConfirmation(
       isDirectOrderTransfer,  // M394/Phase 2D
       hasCustomerEmail: !!directOrderCustomerEmail || !!customerEmail,  // M394/Phase 2D
       hasWebOrderEmail: !!webOrderReceiptEmailTo,  // #1201 step 2: web shop emailed receipt
+      // #1760 S16a: exact Scan to Pay step list; the payer's phone never enters it.
+      isScanToPay: scanToPay,
+      hasScanToPayEmail: !!scanToPayEmail,
     });
 
     const initResult = await initializeManifest(supabase, payment.id, claimToken, applicableEffects);
     manifestInitialized = initResult.ok;
-    if (!initResult.ok && isPhaseAPayment) {
+    // #1760: a Scan to Pay payment is sent only inside the manifest's fences, never on the legacy path.
+    if (!initResult.ok && (isPhaseAPayment || scanToPay)) {
       // Fail-closed: Phase-A payments MUST have a manifest to finalize
       logger.error(`${logPrefix} Manifest initialization failed (fail-closed for Phase-A): ${initResult.error}`);
       await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
       return { status: 'retryable_failed', retryable: true, reason: 'manifest_init_failed' };
     }
   } catch (manifestErr) {
-    if (isPhaseAPayment) {
+    if (isPhaseAPayment || scanToPay) {
       logger.error(`${logPrefix} Manifest initialization error (fail-closed):`, manifestErr);
       await releaseConfirmationClaim(supabase, payment.id, claimToken, logPrefix);
       return { status: 'retryable_failed', retryable: true, reason: 'manifest_init_error' };
@@ -1427,6 +1471,13 @@ export async function sendProactiveConfirmation(
             const ct = (don?.campaigns as unknown as { title: string } | null)?.title || 'Campaign';
             const { createNotification } = await import('@/lib/bot/flows/shared/notifications');
             await createNotification(supabase, { businessId, type: 'payment', channel: 'whatsapp', body: `New donation of ${formatCurrency(payment.amount, countryCode)} for ${ct}${don?.donor_name ? ` from ${don.donor_name}` : ''}. Ref: ${don?.reference_code || referenceCode}` });
+          } else if (scanToPay) {
+            // #1760 S16a: today's wording for a paid payment, with the link title.
+            const { createPaymentNotification } = await import('@/lib/payments/payment-notification');
+            await createPaymentNotification(supabase, {
+              businessId, paymentId: payment.id,
+              body: `Payment received: ${serviceName} ${referenceCode}. Amount: ${formatCurrency(payment.amount, countryCode)}`,
+            });
           } else if (isDirectOrderTransfer && payment.order_id) {
             // M394/Phase 2D: Direct order bank transfer → dashboard notification.
             // 'transfer_confirmed'/'dashboard' are not notification_type/channel enum values, so that insert never landed.
@@ -1440,6 +1491,9 @@ export async function sendProactiveConfirmation(
 
         // 7b. owner_notif_whatsapp — REAL notifyOwner* inside emission fence
         await te.driveExternalEffect(supabase, payment.id, 'owner_notif_whatsapp', claimToken, async () => {
+          // #1760 S16a/S16b: the shop's WhatsApp alert for a Scan to Pay payment comes only from the
+          // #511 queue (capture_merchant_notification, M721). This step completes with no send.
+          if (scanToPay) return true;
           if (!resolved) return false;
           if (payment.booking_id && ownerNotifBooking) {
             if (ownerNotifBooking.flow_type === 'payment') {
@@ -1510,6 +1564,31 @@ export async function sendProactiveConfirmation(
             return true;
           });
         } catch (emailErr) { logSafeError(logPrefix, 'customer-order-email', emailErr); }
+      }
+
+      // #1760 S16a: Scan to Pay emailed receipt (wording approved by the Owner at #1760 r6), same
+      // effect key as the other single emailed receipts. Only to the address the customer typed.
+      if (!titanDva && scanToPay && scanToPayEmail) {
+        try {
+          const teScan = await import('@/lib/payments/terminal-effects');
+          await teScan.driveExternalEffect(supabase, payment.id, 'customer_order_email', claimToken, async () => {
+            const { sendEmail } = await import('@/lib/email/client');
+            const { scanToPayReceiptEmail } = await import('@/lib/email/templates');
+            const emailResult = await sendEmail({
+              to: scanToPayEmail!,
+              ...scanToPayReceiptEmail({
+                businessName: businessName || 'Business',
+                amount: formatCurrency(payment.amount, countryCode),
+                reference: referenceCode,
+                businessLogoUrl: scanToPayLogoUrl,
+                whitelabel: isWl,
+              }),
+            });
+            // Failed delivery is never recorded as sent.
+            if (!emailResult?.success) throw new Error('scan_to_pay_receipt_email_send_failed');
+            return true;
+          });
+        } catch (emailErr) { logSafeError(logPrefix, 'scan-to-pay-receipt-email', emailErr); }
       }
 
       // #1201 step 2: web shop emailed receipt (wording approved 2026-12-17), same effect key.
@@ -1960,4 +2039,59 @@ export async function sendProactiveConfirmation(
     }
     return { status: 'retryable_failed', retryable: true, reason: 'confirmation_outer_error' };
   }
+}
+
+// ─── #1760 S16a: Scan to Pay (payment link) confirmation context ───
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** A payment made through a payment link and linked to no booking, order, invoice, reservation or campaign. */
+function isLinkOnlyPayment(payment: PaymentForConfirmation, meta: Record<string, unknown>): boolean {
+  return typeof meta.payment_link_id === 'string' && meta.payment_link_id.length > 0
+    && !payment.booking_id && !payment.invoice_id && !payment.campaign_id
+    && !payment.reservation_id && !payment.order_id && !meta.order_id;
+}
+
+type ScanToPayContext =
+  | { status: 'lookup_failed' }
+  | { status: 'mismatch' }
+  | { status: 'ok'; businessId: string; businessName: string | null; countryCode: string | null; logoUrl: string | undefined;
+      linkTitle: string | null; reference: string; customerEmail: string | null; customerName: string | null };
+
+/**
+ * The shop is the payment row's own business, and it must equal the link's business. A missing
+ * link, a malformed link id or another shop's link is a mismatch (nothing is sent); a failed read
+ * is retried.
+ */
+async function resolveScanToPay(
+  supabase: SupabaseClient, paymentId: string, meta: Record<string, unknown>,
+): Promise<ScanToPayContext> {
+  const linkId = String(meta.payment_link_id);
+  if (!UUID_RE.test(linkId)) return { status: 'mismatch' };
+  const { data: pay, error: payError } = await supabase.from('payments')
+    .select('business_id, gateway_reference').eq('id', paymentId).maybeSingle();
+  if (payError) return { status: 'lookup_failed' };
+  if (!pay?.business_id) return { status: 'mismatch' };
+  const { data: link, error: linkError } = await supabase.from('payment_links')
+    .select('business_id, title').eq('id', linkId).maybeSingle();
+  if (linkError) return { status: 'lookup_failed' };
+  if (!link || link.business_id !== pay.business_id) return { status: 'mismatch' };
+  const { data: biz, error: bizError } = await supabase.from('businesses')
+    .select('name, country_code, logo_url').eq('id', pay.business_id).maybeSingle();
+  if (bizError || !biz) return { status: 'lookup_failed' };
+  const email = typeof meta.customer_email === 'string' ? meta.customer_email.trim() : '';
+  const name = typeof meta.customer_name === 'string' ? meta.customer_name.trim() : '';
+  return {
+    status: 'ok',
+    businessId: pay.business_id as string,
+    businessName: (biz.name as string | null) ?? null,
+    countryCode: (biz.country_code as string | null) ?? null,
+    logoUrl: (biz.logo_url as string | null) || undefined,
+    linkTitle: (link.title as string | null) ?? null,
+    reference: (pay.gateway_reference as string | null) || paymentId,
+    // Only a real typed address; the provider placeholder is never stored (route S16c).
+    customerEmail: email && EMAIL_RE.test(email) && !email.toLowerCase().endsWith('@pay.waaiio.com') ? email : null,
+    customerName: name || null,
+  };
 }
