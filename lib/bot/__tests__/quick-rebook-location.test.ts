@@ -142,9 +142,10 @@ function createTableMock(config: {
         const chain: Record<string, any> = {};
         chain.select = () => chain;
         chain.eq = (col: string, val: unknown) => { filters.push([col, val]); return chain; };
+        chain.order = (col: string, o: { ascending: boolean }) => { filters.push([`order:${col}`, o.ascending]); return chain; };
         chain.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => {
           if (config.locationsError) return Promise.resolve({ data: null, error: { message: 'read failed' } }).then(ok, bad);
-          const rows = (config.locations || []).filter(r => filters.every(([c, v]) => (r as Record<string, unknown>)[c] === v))
+          const rows = (config.locations || []).filter(r => filters.every(([c, v]) => c.startsWith('order:') || (r as Record<string, unknown>)[c] === v))
             .map(r => ({ id: r.id, name: r.name }));
           locationReads.push(filters);
           return Promise.resolve({ data: rows, error: null }).then(ok, bad);
@@ -273,8 +274,9 @@ describe('quick rebook keeps the branch (select_location comes first in scheduli
     expect(r.input).toBe('svc-123');
     expect(r.session.current_step).toBe('select_service');
     expect(r.data._quick_rebook_location_id).toBeUndefined();
-    // Read only this business's active branches
-    expect(locationReads).toEqual([[['business_id', TEST_BIZ_ID], ['is_active', true]]]);
+    // Read only this business's active branches, in select_location's order
+    expect(locationReads).toEqual([[['business_id', TEST_BIZ_ID], ['is_active', true],
+      ['order:is_primary', false], ['order:name', true], ['order:id', true]]]);
   });
 
   it('asks for the branch first when the saved one is no longer active and there are several', async () => {
@@ -284,6 +286,12 @@ describe('quick rebook keeps the branch (select_location comes first in scheduli
     // The location list is prompted (no answer passed); the service is picked after it
     expect(r.input).toBe('');
     expect((r.data._step_history as string[])).toEqual(['select_capability', 'select_location']);
+  });
+
+  it('never uses a saved branch that is inactive, even when it is the shop\'s only branch row', async () => {
+    const r = await tapRebook({ saved: 'loc-old', locations: [loc('loc-old', TEST_BIZ_ID, false)] });
+    expect(r.step).toBe('select_service');
+    expect(r.data.location_id).toBeUndefined();
   });
 
   it('never uses a saved branch that belongs to another business', async () => {

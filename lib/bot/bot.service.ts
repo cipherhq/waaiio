@@ -4606,13 +4606,17 @@ export class BotService {
 
       // Set the correct first step for the capability (skip capability selection)
       let firstStep = isGivingRebook ? 'select_category' : isAppointmentRebook ? 'select_appointment' : 'select_service';
-      // Scheduling starts at select_location. Keep the last booking's branch if it is still
-      // active here; a shop with one branch gets it, as select_location's skipIf does; with
-      // several and no usable saved branch, the customer chooses it first.
+      // Scheduling starts at select_location. The saved branch is only a hint: it is used only
+      // if it is one of this business's active branches (same query and order as select_location).
+      // A shop with one branch gets it, as select_location's skipIf does; with several and no
+      // usable saved branch, the customer chooses it first.
       if (rebookCap === 'scheduling' && session.business_id) {
         const { data: locations, error: locationsError } = await this.supabase
           .from('business_locations').select('id, name')
-          .eq('business_id', session.business_id).eq('is_active', true);
+          .eq('business_id', session.business_id).eq('is_active', true)
+          .order('is_primary', { ascending: false })
+          .order('name', { ascending: true })
+          .order('id', { ascending: true });
         const location = locationsError ? null
           : (locations || []).find(l => l.id === savedLocationId) ?? (locations?.length === 1 ? locations[0] : null);
         if (location) {
