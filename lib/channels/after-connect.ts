@@ -9,6 +9,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { MetaCloudService } from '@/lib/channels/meta-cloud';
 import type { OrderProvisionScope } from '@/lib/channels/order-status-provision';
 import { logger } from '@/lib/logger';
+import { lookupBusinessWhiteLabel } from '@/lib/whitelabel-lookup';
 
 type Db = ReturnType<typeof createServiceClient>;
 export interface ConnectedShop { id: string; name: string; address: string | null }
@@ -22,8 +23,10 @@ export async function readyConnectedNumber(db: Db, shop: ConnectedShop, n: Conne
   }
 
   try {
+    // White-label shops never show Waaiio in their WhatsApp profile (Owner 2027-01-01).
+    const whiteLabel = await lookupBusinessWhiteLabel(db, { businessId: shop.id });
     await new MetaCloudService({ accessToken: n.token, phoneNumberId: n.phoneId, wabaId: n.wabaId }).setBusinessProfile({
-      about: `${shop.name} — powered by Waaiio`,
+      about: whiteLabel ? shop.name : `${shop.name} — powered by Waaiio`,
       description: `Book appointments, make payments, and more — all on WhatsApp.`,
       address: shop.address || undefined,
       websites: [process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'],

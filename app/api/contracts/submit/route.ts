@@ -365,7 +365,7 @@ export async function POST(request: NextRequest) {
             subject: `Contract signed: ${activeContract.title}`,
             // Escaped, so the title shows as text in the email.
             emailHtml: `<p>All signers have signed "${esc(activeContract.title)}". View it in your dashboard.</p>${getPoweredByHtml(biz?.subscription_tier, biz?.is_whitelabel)}`,
-            whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by all signers! View from your dashboard.\n\n_Powered by Waaiio_`,
+            whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by all signers! View from your dashboard.${isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel) ? '' : '\n\n_Powered by Waaiio_'}`,
           }).catch(() => {});
         }
       } else if (activeContract.signing_mode === 'sequential') {
@@ -584,7 +584,7 @@ export async function POST(request: NextRequest) {
         subject: `Contract signed: ${activeContract.title}`,
         // The signer name is typed by the signer: escaped, so it shows as text in the email.
         emailHtml: `<p>${esc(signerName)} signed "${esc(activeContract.title)}". View it in your dashboard.</p>${getPoweredByHtml(biz?.subscription_tier, biz?.is_whitelabel)}`,
-        whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by ${signerName}! View from your dashboard.\n\n_Powered by Waaiio_`,
+        whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by ${signerName}! View from your dashboard.${isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel) ? '' : '\n\n_Powered by Waaiio_'}`,
       }).catch(() => {});
     }
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { managedAccess, bankRpc, managedScope, type ManagedReceipt } from '@/lib/shop/web-bank-service';
 import { createServiceClient } from '@/lib/supabase/service';
 import { logger } from '@/lib/logger';
@@ -40,7 +41,7 @@ export async function GET(
       .select(`
         id, reference_code, status, total_amount, discount_amount, shipping_cost,
         delivery_phone, delivery_address, channel, created_at, business_id, delivery_zone_id,
-        businesses!inner(id, name, slug, bot_code, country_code),
+        businesses!inner(id, name, slug, bot_code, country_code, subscription_tier, is_whitelabel),
         order_items(quantity, unit_price, variant_label, addons, products(name, image_url))
       `)
       .eq('id', id)
@@ -53,6 +54,7 @@ export async function GET(
 
     const biz = order.businesses as unknown as {
       id: string; name: string; slug: string | null; bot_code: string | null; country_code: string | null;
+      subscription_tier?: string | null; is_whitelabel?: boolean | null;
     };
     const items = (order.order_items as unknown as Array<{
       quantity: number; unit_price: number; variant_label: string | null;
@@ -174,6 +176,7 @@ export async function GET(
       businessName: biz.name,
       // /s/<slug> is the shop page; the WhatsApp link uses the bot code. Two different keys.
       businessSlug: biz.slug || '',
+      whitelabel: isBusinessWhiteLabel(biz.subscription_tier, biz.is_whitelabel),
       // Owner rule: the shop's waaiio.com/m/ link, never wa.me.
       chatUrl: buildShortMerchantLink(biz.bot_code, biz.id),
       currency,

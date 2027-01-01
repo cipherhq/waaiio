@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { StyledQRCode } from '@/components/ui/StyledQRCode';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { createClient } from '@/lib/supabase/client';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { PageHelp } from '@/components/dashboard/PageHelp';
@@ -453,9 +454,11 @@ export default function ScanToPayPage() {
               </div>
             </div>
 
-            <p className="mt-3 text-center text-[10px] font-medium tracking-wider text-gray-300 dark:text-gray-600">
-              Powered by Waaiio
-            </p>
+            {!isBusinessWhiteLabel(business.subscription_tier, business.is_whitelabel) && (
+              <p className="mt-3 text-center text-[10px] font-medium tracking-wider text-gray-300 dark:text-gray-600">
+                Powered by Waaiio
+              </p>
+            )}
 
             <p className="mt-2 break-all text-center font-mono text-xs text-gray-400">
               {appUrl}/pay/{qrModal.token}

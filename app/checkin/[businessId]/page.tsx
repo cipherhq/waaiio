@@ -1,5 +1,6 @@
 'use client';
 
+import { useShopWhiteLabel } from '@/lib/use-shop-white-label';
 import { useState, useEffect, use } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import Image from 'next/image';
@@ -21,6 +22,7 @@ export default function CheckInPage(props: { params: Promise<{ businessId: strin
   const [error, setError] = useState('');
   const [waLink, setWaLink] = useState('');
   const [checkedInAt, setCheckedInAt] = useState('');
+  const whiteLabel = useShopWhiteLabel({ businessId });
 
   // Load business info with AbortController timeout.
   // 3 seconds is appropriate because:
@@ -285,8 +287,8 @@ export default function CheckInPage(props: { params: Promise<{ businessId: strin
           </div>
         )}
 
-        {/* Footer */}
-        <p className="mt-6 text-center text-xs text-gray-400">Powered by Waaiio</p>
+        {/* Footer (white-label shops show none: Owner 2027-01-01) */}
+        {!whiteLabel && <p className="mt-6 text-center text-xs text-gray-400">Powered by Waaiio</p>}
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { RETURN_LINK_COLUMNS, shopReturnLink } from '@/lib/merchants/return-link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
@@ -32,7 +33,7 @@ export async function GET(
   // Get business name + logo
   const { data: biz } = await supabase
     .from('businesses')
-    .select(`name, phone, logo_url, assigned_channel_id, whatsapp_channel_id, ${RETURN_LINK_COLUMNS}`)
+    .select(`name, phone, logo_url, subscription_tier, is_whitelabel, assigned_channel_id, whatsapp_channel_id, ${RETURN_LINK_COLUMNS}`)
     .eq('id', form.business_id)
     .single();
 
@@ -65,6 +66,7 @@ export async function GET(
     business_phone: whatsappPhone || biz?.phone || null,
     return_link: shopReturnLink(biz),
     business_logo: biz?.logo_url || null,
+    whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     marketing_opt_in: (form.settings as Record<string, unknown> | null)?.marketing_opt_in === true,
   });
 }

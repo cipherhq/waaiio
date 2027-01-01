@@ -34,6 +34,8 @@ interface BusinessData {
   logo_url: string | null;
   country_code: string;
   payment_gateway: string | null;
+  /** White-label shops never show Waaiio branding (Owner 2027-01-01). */
+  whiteLabel?: boolean;
 }
 
 type PageState = 'ready' | 'purchasing' | 'success' | 'error';
@@ -125,7 +127,7 @@ export default function EventPurchaseForm({
       const res = await fetch('/api/auth/email-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: guestEmail.trim() }),
+        body: JSON.stringify({ email: guestEmail.trim(), businessId: business.id }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -264,6 +266,7 @@ export default function EventPurchaseForm({
           <p className="mt-2 text-xs text-gray-400">
             A confirmation has been sent to {guestEmail}
           </p>
+          {!business.whiteLabel && (
           <div className="mt-6 border-t border-gray-100 pt-4 text-center">
             <a
               href="https://www.waaiio.com/get-started"
@@ -273,6 +276,7 @@ export default function EventPurchaseForm({
               <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
             </a>
           </div>
+          )}
         </div>
       </div>
     );
@@ -605,7 +609,8 @@ export default function EventPurchaseForm({
             </form>
           )}
 
-          {/* Footer — growth loop */}
+          {/* Footer — growth loop (hidden for white-label shops) */}
+          {!business.whiteLabel && (
           <div className="mt-8 border-t border-gray-100 pt-4 text-center space-y-2">
             <a
               href="https://www.waaiio.com/get-started"
@@ -615,6 +620,7 @@ export default function EventPurchaseForm({
               <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
             </a>
           </div>
+          )}
         </div>
       </div>
     </div>

@@ -15,6 +15,8 @@ interface PayLinkInfo {
   logo_url: string | null;
   country_code: string;
   requires_phone: boolean;
+  /** White-label shops never show "Powered by Waaiio" (Owner 2027-01-01). */
+  whitelabel?: boolean;
 }
 
 type PageState = 'loading' | 'ready' | 'submitting' | 'error';
@@ -201,6 +203,7 @@ export default function ScanToPayPage() {
           </div>
           <h1 className="text-xl font-bold text-gray-900">Payment Unavailable</h1>
           <p className="mt-2 text-gray-600">{errorMsg}</p>
+          {/* No link, so no shop to check: the line stays. */}
           <p className="mt-6 text-xs text-gray-400">Powered by Waaiio</p>
         </div>
       </div>
@@ -387,7 +390,7 @@ export default function ScanToPayPage() {
         </div>
       </div>
 
-      <p className="pb-20 md:pb-4 text-center text-xs text-gray-400">Powered by Waaiio</p>
+      {!linkInfo?.whitelabel && <p className="pb-20 md:pb-4 text-center text-xs text-gray-400">Powered by Waaiio</p>}
     </div>
   );
 }

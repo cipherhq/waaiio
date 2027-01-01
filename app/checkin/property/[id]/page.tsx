@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useShopWhiteLabel } from '@/lib/use-shop-white-label';
 import { useParams } from 'next/navigation';
 
 // Public lookup: the API returns only non-personal reservation details here.
@@ -25,6 +26,7 @@ export default function GuestPropertyCheckInPage() {
   const propertyId = params.id as string;
 
   const [pageState, setPageState] = useState<PageState>('input');
+  const whiteLabel = useShopWhiteLabel({ propertyId });
   const [refCode, setRefCode] = useState('');
   const [reservation, setReservation] = useState<ReservationInfo | null>(null);
   const [error, setError] = useState('');
@@ -296,10 +298,12 @@ export default function GuestPropertyCheckInPage() {
           </div>
         )}
 
-        {/* Footer */}
-        <p className="mt-8 text-center text-xs text-gray-400">
-          Powered by Waaiio
-        </p>
+        {/* Footer (white-label shops show none: Owner 2027-01-01) */}
+        {!whiteLabel && (
+          <p className="mt-8 text-center text-xs text-gray-400">
+            Powered by Waaiio
+          </p>
+        )}
       </div>
     </div>
   );

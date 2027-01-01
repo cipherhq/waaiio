@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { createServiceClient } from '@/lib/supabase/service';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { Metadata } from 'next';
 
 interface PageProps {
@@ -92,7 +93,7 @@ export default async function ContractAccessPage({ params, searchParams }: PageP
   // Get business name
   const { data: biz } = await supabase
     .from('businesses')
-    .select('name, logo_url')
+    .select('name, logo_url, subscription_tier, is_whitelabel')
     .eq('id', contract.business_id)
     .single();
 
@@ -229,9 +230,12 @@ export default async function ContractAccessPage({ params, searchParams }: PageP
           )}
         </div>
 
-        <p className="mt-6 text-center text-xs text-gray-400">
-          Powered by Waaiio
-        </p>
+        {/* White-label shops show none (Owner 2027-01-01) */}
+        {!isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel) && (
+          <p className="mt-6 text-center text-xs text-gray-400">
+            Powered by Waaiio
+          </p>
+        )}
       </div>
     </div>
   );
