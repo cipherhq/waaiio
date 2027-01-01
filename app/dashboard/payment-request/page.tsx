@@ -53,6 +53,7 @@ export default function PaymentRequestPage() {
   const country = (business.country_code || 'NG') as CountryCode;
   const [requests, setRequests] = useState<PaymentRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Mode
   const [mode, setMode] = useState<RequestMode>('single');
@@ -77,15 +78,23 @@ export default function PaymentRequestPage() {
     const supabase = createClient();
     // Show only intentional one-time payment requests.
     // Excludes subscriptions, bookings, events, and unclassified records.
-    const { data } = await supabase
+    // bookings and payments are linked both ways (payments.booking_id and
+    // bookings.payment_id), so the embed names the link: payments.booking_id,
+    // whose constraint kept its pre-002 name payments_reservation_id_fkey (#1717).
+    const { data, error } = await supabase
       .from('bookings')
-      .select('id, reference_code, guest_name, guest_phone, total_amount, status, notes, created_at, channel, payment_source, payments(status, gateway)')
+      .select('id, reference_code, guest_name, guest_phone, total_amount, status, notes, created_at, channel, payment_source, payments!payments_reservation_id_fkey(status, gateway)')
       .eq('business_id', business.id)
       .eq('flow_type', 'payment')
       .eq('payment_source', 'payment_request')
       .order('created_at', { ascending: false })
       .limit(50);
-    setRequests((data || []) as PaymentRequestRow[]);
+    if (error) {
+      setLoadError('Failed to load payments');
+    } else {
+      setLoadError(null);
+      setRequests((data || []) as PaymentRequestRow[]);
+    }
     setLoading(false);
   }, [business.id]);
 
@@ -548,7 +557,8 @@ export default function PaymentRequestPage() {
       </div>
 
       {/* Recent requests */}
-      {requests.length === 0 ? (
+      {loadError && <p role="alert" className="mt-8 rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError} <button onClick={loadRequests} className="underline">Try again</button></p>}
+      {loadError ? null : requests.length === 0 ? (
         <EmptyState
           icon="💳"
           title="No payment requests yet"
