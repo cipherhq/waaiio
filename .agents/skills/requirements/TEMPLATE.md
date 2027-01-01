@@ -7,7 +7,7 @@
 | Evidence gathered at | `main` <40-char SHA> (HEAD = origin/main) |
 | Author | <session name> |
 | Lane | Full process: <trigger: new feature / money / migration / auth / cross-capability bot> |
-| Tools used | Graphify (commitSha <sha>, = recorded SHA: yes/no; grep cross-check done) · Serena: used/not needed/failed (<why>) · grep/read · Supabase MCP read-only (<project>) |
+| Tools used | Serena (folder HEAD <sha>, = recorded SHA and clean: yes/no; grep cross-check done) or failed (<why>) · grep/read · Supabase MCP read-only (<project>) |
 | Private advisory | none / <GHSA id, no detail here> |
 
 **Revision log**
@@ -56,7 +56,7 @@ Step by step. Each line testable.
 | S4 | Payment custody | route for merchant-connected and Waaiio-owned; fee per tier; gateway fees | `docs/MERCHANT_PAYMENT_CUSTODY_POLICY.md` § + code |
 | S5 | Provider limits | e.g. list ≤ 10 rows | `lib/bot/flows/shared/list-pages.ts:NN` |
 | S6 | Capability / bot routing | entry type, payment eligibility, fulfillment authority | `docs/contracts/736-capability-e2e-contract.md` § + flow file:line |
-| S7 | Code impact and reuse | preflight-check summary: existing candidate paths, chosen reuse or concrete incompatibility requiring new code, surgical scope for an update, callers, shared types, blast radius, affected regression tests | Graphify/Serena/grep results |
+| S7 | Code impact and reuse | preflight-check summary: existing candidate paths, chosen reuse or concrete incompatibility requiring new code, surgical scope for an update, callers, shared types, blast radius, affected regression tests | Serena/grep results |
 | S8 | Overlap | no conflict with open PRs / recent merges | table below |
 
 **Access matrix** (if S2 applies)
