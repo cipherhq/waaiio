@@ -188,7 +188,7 @@ describe.each(ROUTES)('$name: Scan to Pay records the same identity as the share
     const { decideLateCustody } = await import('@/lib/payments/late-payment-custody');
     const { checkSavedCardOfferEligibility } = await import('@/lib/payments/saved-card-offer');
     const readers = async (row: Row) => {
-      const paid = { ...row, status: 'success' };
+      const paid: Row = { ...row, status: 'success' };
       tables.payments = [paid];
       return {
         routing: derivePaymentRouting(paid),
@@ -208,7 +208,7 @@ describe('the two custody routes keep their answers', () => {
       const o = opts as { referenceCode: string };
       return { url: `https://checkout.example/${o.referenceCode}`, reference: `ref-${o.referenceCode}` };
     };
-    const row = { ...(await scanToPay()), status: 'success' };
+    const row: Row = { ...(await scanToPay()), status: 'success' };
     const { derivePaymentRouting } = await import('@/lib/payments/payment-routing');
     const { decideLateCustody } = await import('@/lib/payments/late-payment-custody');
     return { routing: derivePaymentRouting(row), late: (await decideLateCustody(client() as never, row as never)).custody };
