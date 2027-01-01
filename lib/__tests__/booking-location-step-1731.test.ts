@@ -232,7 +232,7 @@ describe('#1731 review fixes — back-navigation and more than ten locations', (
     const sender = {
       sendText: vi.fn(async () => ({ success: true })),
       sendButtons: vi.fn(async () => ({ success: true })),
-      sendList: vi.fn(async () => ({ success: true })),
+      sendList: vi.fn(async (_list: unknown) => ({ success: true })),
       sendDocument: vi.fn(), sendImage: vi.fn(), markAsRead: vi.fn(),
     };
     const executor = new FlowExecutor(db.client as never, sender as never, {} as never, { resetAbuse: vi.fn() } as never);
