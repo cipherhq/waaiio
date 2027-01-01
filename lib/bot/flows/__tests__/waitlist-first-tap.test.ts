@@ -128,7 +128,7 @@ const nameAsk = getFlowCopy('en', 'waitlist.name_ask');
 
 function session(step: string, data: Record<string, unknown>) {
   return { id: 'sess-wl', user_id: 'user-1', business_id: business.id, current_step: step,
-    session_data: { capabilities: ['waitlist', 'scheduling'], business_category: 'salon', ...data }, version: 1 };
+    session_data: { capabilities: ['waitlist', 'scheduling'], business_category: 'salon', ...data } as Record<string, unknown>, version: 1 };
 }
 const bodies = () => sentMessages.map(m => String(m.body ?? m.text ?? ''));
 
