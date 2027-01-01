@@ -1258,7 +1258,10 @@ export class FlowExecutor {
     let nextOverride: StepOverride | undefined;
     if (ctx.business && !ctx.orderCancellationTurn) {
       try {
-        const overrides = await loadOverrides(this.supabase, ctx.business.id, primaryFlowType);
+        // Overrides are saved under the flow the step belongs to (step-manifest), so a step
+        // found in another flow (e.g. waitlist_join from scheduling) reads that flow's rows,
+        // as execute() does with resolvedFlowType.
+        const overrides = await loadOverrides(this.supabase, ctx.business.id, nextFlowType);
         nextOverride = overrides.get(nextStepId);
       } catch (err) { logger.warn('[EXECUTOR] loadOverrides failed:', err); }
     }
