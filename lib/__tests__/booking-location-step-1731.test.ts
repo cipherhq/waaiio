@@ -225,6 +225,67 @@ describe('#1731 entry through the FlowExecutor', () => {
   });
 });
 
+describe('#1731 review fixes — back-navigation and more than ten locations', () => {
+  it('"back" from the service picker, then the other location: the new choice is kept', async () => {
+    const { FlowExecutor } = await import('@/lib/bot/flows/executor');
+    const db = mockDb([ISLAND, MAINLAND]);
+    const sender = {
+      sendText: vi.fn(async () => ({ success: true })),
+      sendButtons: vi.fn(async () => ({ success: true })),
+      sendList: vi.fn(async () => ({ success: true })),
+      sendDocument: vi.fn(), sendImage: vi.fn(), markAsRead: vi.fn(),
+    };
+    const executor = new FlowExecutor(db.client as never, sender as never, {} as never, { resetAbuse: vi.fn() } as never);
+    const s = {
+      id: 'sess-loc', user_id: 'user-1', business_id: 'biz-test', current_step: 'select_service', version: 1,
+      session_data: {
+        active_capability: 'scheduling', capabilities: ['scheduling'],
+        location_id: ISLAND.id, _location_name: ISLAND.name,
+        _step_history: ['select_capability', 'select_location', 'select_service'],
+      },
+      conversation_log: [],
+    };
+    const business = ctxFor(db).business;
+
+    await executor.execute('+2348000000000', 'back', s as never, business as never);
+    expect(s.current_step).toBe('select_location');
+    const relisted = sender.sendList.mock.calls.map(([m]) => m as { items?: Array<{ postbackText: string }> })
+      .filter(m => (m.items || []).some(i => i.postbackText === MAINLAND.id));
+    expect(relisted).toHaveLength(1);
+
+    await executor.execute('+2348000000000', MAINLAND.id, s as never, business as never);
+    expect(s.session_data).toMatchObject({ location_id: MAINLAND.id, _location_name: MAINLAND.name });
+    expect(s.current_step).not.toBe('select_location');
+  });
+
+  it('twelve locations: ten rows a page with More and Previous, and every location can be chosen', async () => {
+    const { location } = await steps();
+    const { LIST_PAGE_MORE, LIST_PAGE_PREV } = await import('@/lib/bot/flows/shared/list-pages');
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: `loc-${i + 1}`, name: `Branch ${i + 1}`, address: `${i + 1} Street` }));
+    const ctx = ctxFor(mockDb(many));
+    expect(await location.skipIf!(ctx)).toBe(false);
+
+    const first = listOf(await location.prompt(ctx))!;
+    expect(first.items.length).toBeLessThanOrEqual(10);
+    expect(first.items.map(i => i.postbackText)).toContain(LIST_PAGE_MORE);
+
+    const more = await location.validate(LIST_PAGE_MORE, ctx);
+    expect(more.valid).toBe(false);
+    const second = more.choicePrompt as PromptList;
+    expect(second.items.length).toBeLessThanOrEqual(10);
+    expect(second.items.map(i => i.postbackText)).toContain(LIST_PAGE_PREV);
+
+    const shown = new Set([...first.items, ...second.items].map(i => i.postbackText));
+    for (const l of many) expect(shown.has(l.id)).toBe(true);
+
+    const last = many[11];
+    expect(await location.validate(last.id, ctx)).toEqual({ valid: true, data: { location_id: last.id, _location_name: last.name } });
+    expect(ctx.session.session_data._location_list_page).toBe(1);
+    expect(await location.next(ctx)).toBe('select_service');
+    expect(ctx.session.session_data).not.toHaveProperty('_location_list_page');
+  });
+});
+
 describe('#1731 the chosen location reaches the booking', () => {
   it('create_booking sends the chosen location_id to the booking function', async () => {
     const { confirmation, create } = await steps();
