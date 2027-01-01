@@ -154,6 +154,43 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // #1760 S1: the same routing authority every other checkout uses (shared path
+  // `lib/bot/flows/shared/payment.ts`). It answers for the link's business only, never for
+  // request input. No answer means Waaiio cannot tell where the money must go: fail closed,
+  // with no payment row and no provider call. The fee sent to the provider is worked out on the
+  // sale amount, never on a customer pass-on line.
+  const { resolvePaymentRoutingAuthority } = await import('@/lib/payments/resolve-stripe-routing');
+  const routing = await resolvePaymentRoutingAuthority(supabase, link.business_id, gatewayName, amount);
+  if (!routing) {
+    logger.error('[PAY-LINK] Payment routing unavailable for business — fail closed', {
+      business_id: link.business_id,
+    });
+    return NextResponse.json(
+      { error: 'Payment is not available for this business. Please contact the business owner.' },
+      { status: 503 },
+    );
+  }
+  const subaccountCode = routing.subaccountCode || undefined;
+  const stripeAccountId = routing.stripeAccountId || undefined;
+  const squareMerchantId = routing.squareMerchantId || undefined;
+  const squareAccessToken = routing.squareAccessToken || undefined;
+  const platformFeeAmount = routing.platformFeeAmount || undefined;
+  const isByo = routing.isByo;
+  const byoSecretKey = routing.byoSecretKey || undefined;
+  const byoPlatformSubaccount = routing.byoPlatformSubaccount || undefined;
+  const byoBusinessId = routing.byoBusinessId || undefined;
+  const connectAccountId = routing.connectAccountId || undefined;
+  const providerConnectionId = routing.providerConnectionId || undefined;
+  const payoutAccountId = routing.payoutAccountId || undefined;
+  // #1760 S2: custody is stored on the row before the provider call, the way the shared
+  // checkout stores it; the adapters never write routing onto an existing row.
+  const paymentOrigin: 'platform' | 'byo' | 'connect' = isByo ? 'byo' : (connectAccountId ? 'connect' : 'platform');
+  const { paystackSplitMarker } = await import('@/lib/payments/provider-split');
+  const splitMarker = paystackSplitMarker({ gateway: gatewayName, subaccountCode, isByo, connectAccountId });
+  // #1760 S16c: the email the customer typed ("For your payment receipt"), trimmed. The
+  // placeholder address given to the provider when none is typed is never stored.
+  const typedEmail = typeof customer_email === 'string' && customer_email.trim() ? customer_email.trim() : null;
+
   const refCode = `PL-${Date.now().toString(36).toUpperCase()}`;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
 
@@ -253,7 +290,14 @@ export async function POST(request: NextRequest) {
           payment_link_id: link.id,
           customer_name: customer_name || null,
           customer_phone: normalizedPhone,
+          ...(typedEmail && { customer_email: typedEmail }),
           source: 'scan_to_pay',
+          payment_origin: paymentOrigin,
+          ...(providerConnectionId && { provider_connection_id: providerConnectionId }),
+          ...(payoutAccountId && !providerConnectionId && { provider_connection_id: payoutAccountId }),
+          ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
+          ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+          ...splitMarker,
         },
       })
       .select('id')
@@ -328,6 +372,17 @@ export async function POST(request: NextRequest) {
       existingPaymentId: paymentId,
       callbackUrl: `${appUrl}/payment-success?ref=${refCode}`,
       businessId: link.business_id,
+      // #1760 S1: the same split fields the shared checkout passes.
+      subaccountCode,
+      stripeAccountId,
+      squareMerchantId,
+      squareAccessToken,
+      platformFeeAmount,
+      byoSecretKey,
+      byoPlatformSubaccount,
+      isByo,
+      byoBusinessId,
+      connectAccountId,
       // The shop's accepted payment methods, as on bot checkouts (Paystack keeps transfer on).
       channels: storedPaymentChannels(biz.payment_channels),
     });

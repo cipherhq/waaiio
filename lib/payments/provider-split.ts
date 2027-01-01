@@ -4,7 +4,8 @@
  * Custody is a fact about one payment, decided when its charge was created, so it is
  * read from what was stored on that payment. It is never inferred from the merchant's
  * current settings: the same merchant can also have payments Waaiio really holds
- * (pay-links, unsplit saved cards).
+ * (pay-links on Waaiio's own account, unsplit saved cards). Since #1760 a pay-link is
+ * routed like every other checkout, so only its Waaiio-owned route is held.
  */
 export const PAYSTACK_PROVIDER_SPLIT = 'paystack_subaccount';
 
