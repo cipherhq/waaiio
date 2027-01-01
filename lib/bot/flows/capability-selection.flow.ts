@@ -82,7 +82,7 @@ export function isMenuSelectionToken(input: string): boolean {
 function getFirstStepForCapability(cap: CapabilityId): string {
   switch (cap) {
     case 'appointment': return 'select_appointment';
-    case 'scheduling': return 'select_service';
+    case 'scheduling': return 'select_location'; // skipped unless 2+ active locations (#1731)
     case 'giving': return 'select_category'; // giving uses the payment flow
     case 'payment': return 'select_category';
     case 'ordering': return 'browse_catalog';

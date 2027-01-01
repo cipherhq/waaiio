@@ -19,7 +19,7 @@ describe('#554 bot product/contextual parity', () => {
     const capabilities: CapabilityId[] = ['scheduling', 'promo_verification'];
 
     expect(getUserFacingCapabilities(capabilities)).toEqual(['scheduling']);
-    expect(getFirstStepFromCapabilities(capabilities, 'scheduling')).toBe('select_service');
+    expect(getFirstStepFromCapabilities(capabilities, 'scheduling')).toBe('select_location'); // skipped unless 2+ locations (#1731)
   });
 
   it('shows the normal capability picker when Products and Services are both primary', () => {

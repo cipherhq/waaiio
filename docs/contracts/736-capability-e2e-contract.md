@@ -34,7 +34,7 @@ Each capability has **five independent dimensions**:
 
 | # | ID | Tier | Entry Type | Bot Implementation | First Step | Payment | Backing Data Predicate | Test Coverage | Certification | Dependency |
 |---|-----|------|------------|-------------------|------------|---------|----------------------|---------------|---------------|------------|
-| 1 | `scheduling` | free | top-level-menu | dedicated-flow (`scheduling.flow.ts`) | `select_service` | Optional (deposit/full) | `services` active, non-giving, non-class | tested | code-tested | ready |
+| 1 | `scheduling` | free | top-level-menu | dedicated-flow (`scheduling.flow.ts`) | `select_location` (skipped, with the one location filled in, unless 2+ active locations; #1731), then `select_service` | Optional (deposit/full) | `services` active, non-giving, non-class | tested | code-tested | ready |
 | 2 | `appointment` | free | top-level-menu | dedicated-flow (`appointment.flow.ts`) | `select_appointment` | Optional | `appointments` active | tested | code-tested | ready |
 | 3 | `payment` | free | top-level-menu (conditionally hidden) | dedicated-flow (`payment.flow.ts`) | `select_category` | Required | Always available | tested | code-tested | ready |
 | 4 | `ordering` | free | top-level-menu | dedicated-flow (`ordering.flow.ts`) | `browse_catalog` | Required | `products` active, non-deleted | tested | code-tested | ready |
