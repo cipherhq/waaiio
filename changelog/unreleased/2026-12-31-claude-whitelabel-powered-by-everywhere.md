@@ -12,3 +12,9 @@
 **Files:** `lib/whitelabel.ts`, the routes and pages above under `app/`, `lib/bot/` (service, flows, handlers), `lib/payments/{send-confirmation,notify-charge-failed,payment-success-resolver}.ts`, `lib/receipts/generate-direct.ts`, `lib/pdf/ticket-generator.ts`, `lib/customer-links.ts`, `lib/refund-requests/reject-customer-notice.ts`, and the new test `lib/__tests__/whitelabel-powered-by-everywhere.test.ts`.
 
 **What could break:** queries now also select `is_whitelabel` (a column since migration 001, NOT NULL, default false). Tests that mock an exact select string would need the new column. Pages and emails that always show "Powered by" with no check (for example the check-in, pay-link, form, order and booking pages, and the partner and sign-in emails) are unchanged; that is a separate follow-up.
+
+**Review follow-up (Graphify on #1754):**
+- The signed-contract, signed-waiver and failed-payment emails, and one event-invite branch, wrote their own "Powered by Waaiio" or "— Waaiio" line into the body, which the wrapper cannot hide. Those lines now follow the switch.
+- The same applies to the merchant "contract signed" and "new waiver" emails in those two routes.
+- Donation receipts now read the switch instead of a hard-coded `false`.
+- Two guard tests cover both cases.

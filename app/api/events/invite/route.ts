@@ -461,7 +461,7 @@ export async function POST(request: NextRequest) {
               <div style="margin: 24px 0;">
                 <a href="${rsvpLink}" style="background: #6C2BD9; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">RSVP Now</a>
               </div>
-              <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')} · Powered by Waaiio</p>
+              <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')}${isBusinessWhiteLabel(business?.subscription_tier, business?.is_whitelabel) ? '' : ' · Powered by Waaiio'}</p>
             </div>
           `, { businessName: business?.name || undefined, whitelabel: isBusinessWhiteLabel(business?.subscription_tier, business?.is_whitelabel), shopEmail: true }),
         }).catch(err => logger.error(`[INVITE] Email failed for ${email}:`, err));

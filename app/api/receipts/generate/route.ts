@@ -116,7 +116,7 @@ async function handleReceipt(
   const phoneN = sanitizeFilterValue(customerPhone.startsWith('+') ? customerPhone.slice(1) : customerPhone);
   const { data: recentDonation } = await supabase
     .from('campaign_donations')
-    .select('id, amount, reference_code, created_at, campaigns:campaign_id(name), businesses:business_id(name, country_code)')
+    .select('id, amount, reference_code, created_at, campaigns:campaign_id(name), businesses:business_id(name, country_code, subscription_tier, is_whitelabel)')
     .or(`donor_phone.eq.${phoneP},donor_phone.eq.${phoneN}`)
     .eq('status', 'success')
     .order('created_at', { ascending: false })
@@ -224,7 +224,7 @@ async function handleReceipt(
       whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else if (source === 'donation' && recentDonation) {
-    const biz = recentDonation.businesses as unknown as { name: string; country_code?: string } | null;
+    const biz = recentDonation.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const campaign = recentDonation.campaigns as unknown as { name: string } | null;
     const countryCode = (biz?.country_code || 'NG') as CountryCode;
 
@@ -238,7 +238,7 @@ async function handleReceipt(
       customerName,
       customerPhone,
       countryCode,
-      whitelabel: false,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else {
     return NextResponse.json({ error: 'No transactions found' }, { status: 404 });

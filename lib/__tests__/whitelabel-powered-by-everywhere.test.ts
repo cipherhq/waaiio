@@ -103,6 +103,29 @@ describe('no surface decides white-label from the plan alone', () => {
     expect(bad).toEqual([]);
   });
 
+  it('emails that honour the switch write no unconditional Waaiio line into their body', () => {
+    // The email wrapper hides only its own footer: an HTML "Powered by Waaiio" or "— Waaiio"
+    // line written into the body must check the switch itself (Graphify review of #1754).
+    const EMAIL_BODY_BRAND = /(>\s*Powered by Waaiio\s*<|· Powered by Waaiio|<p>— Waaiio<\/p>)/;
+    const bad: string[] = [];
+    for (const f of SOURCES) {
+      if (!/^(app\/api|lib)\//.test(f.rel) || f.rel === 'lib/whitelabel.ts') continue;
+      if (!/isBusinessWhiteLabel|getPoweredByHtml/.test(f.text)) continue;
+      f.text.split('\n').forEach((line, i) => {
+        // Only one branch of a white-label ternary may hold the line: `wl ? '' : '...'` or `!wl ? '...' : ''`.
+        const unguarded = line.replace(/\?\s*''\s*:\s*'[^']*'|\?\s*'[^']*'\s*:\s*''/g, '');
+        if (EMAIL_BODY_BRAND.test(unguarded)) bad.push(`${f.rel}:${i + 1}`);
+      });
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('no receipt or email is built with white-label hard-coded off', () => {
+    const hits = SOURCES.filter(f => /^(app\/api|lib)\//.test(f.rel) && f.rel !== 'lib/constants.ts'
+      && /whitelabel:\s*false\b/.test(f.text)).map(f => f.rel);
+    expect(hits).toEqual([]);
+  });
+
   it('getPoweredByHtml always gets the shop switch', () => {
     const bad: string[] = [];
     for (const f of SOURCES) {
