@@ -211,3 +211,20 @@ describe('#1710 Owner 2026-12-31 "Try them last": bulk Notify tries never-failed
     expect(h.sent.map(s => s.to)).toEqual(['234800000001']);
   });
 });
+
+describe('#1710 "Try them last" past the first page of the waiting list (Graphify on #1753)', () => {
+  it('1,000 failed customers first, one never-failed customer after them: that customer is told', async () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => ({
+      id: `f${i}`, business_id: BIZ, customer_phone: `+2347${String(i).padStart(9, '0')}`, customer_name: `F${i}`,
+      status: 'waiting', notified_at: null,
+      created_at: new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString(),
+      updated_at: '2026-12-30T10:00:00.000Z',
+    }));
+    rows.push({ id: 'fresh', business_id: BIZ, customer_phone: '+2348999999999', customer_name: 'New', status: 'waiting', notified_at: null,
+      created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z' });
+    h.db = createMemoryDb({ businesses: [{ id: BIZ, name: 'Biz' }], waitlist_entries: rows });
+    const { body } = await notify({ count: 1 });
+    expect(body.notified_count).toBe(1);
+    expect(h.sent.map(s => s.to)).toEqual(['2348999999999']);
+  });
+});
