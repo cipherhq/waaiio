@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
       type Waiting = { id: string; customer_phone: string; customer_name: string | null; created_at: string; updated_at: string | null };
       const data: Waiting[] = [];
       for (let from = 0; ; from += PAGE) {
-        const { data: page } = await supabase
+        const { data: page, error: pageError } = await supabase
           .from('waitlist_entries')
           .select('id, customer_phone, customer_name, created_at, updated_at')
           .eq('business_id', businessId)
@@ -85,6 +85,8 @@ export async function POST(request: NextRequest) {
           .order('created_at', { ascending: true })
           .order('id', { ascending: true })
           .range(from, from + PAGE - 1);
+        // A failed read must not look like a short or empty waiting list.
+        if (pageError) throw new Error(`Waitlist read failed: ${pageError.message}`);
         data.push(...((page as Waiting[] | null) || []));
         if (!page || page.length < PAGE) break;
         if (data.length >= MAX_WAITING_READ) {

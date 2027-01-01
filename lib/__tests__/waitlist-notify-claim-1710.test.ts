@@ -228,3 +228,20 @@ describe('#1710 "Try them last" past the first page of the waiting list (Graphif
     expect(h.sent.map(s => s.to)).toEqual(['2348999999999']);
   });
 });
+
+describe('#1710 waitlist Notify: the waiting list cannot be read (Graphify on #1753)', () => {
+  it('fails with a server error and sends nothing, instead of reporting nobody waiting', async () => {
+    const origFrom = h.db.from.bind(h.db);
+    h.db.from = (t: string) => {
+      const q = origFrom(t);
+      if (t !== 'waitlist_entries') return q;
+      const failing: Record<string, unknown> = {};
+      for (const m of ['select', 'eq', 'order', 'range', 'limit']) failing[m] = () => failing;
+      failing.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'read failed' } }).then(r);
+      return failing;
+    };
+    const { status } = await notify({ count: 2 });
+    expect(status).toBe(500);
+    expect(h.sent).toEqual([]);
+  });
+});
