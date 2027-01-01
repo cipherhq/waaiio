@@ -73,7 +73,8 @@ async function openFlow(name = 'Food orders') {
 }
 async function toCanvas() {
   fireEvent.click(screen.getByRole('button', { name: 'Canvas view' }));
-  await screen.findByTestId('flow-canvas');
+  // The canvas is a next/dynamic import: the first test pays the cold module load.
+  await screen.findByTestId('flow-canvas', {}, { timeout: 20_000 });
 }
 
 describe('list view keeps the canvas layout (#1566 F11)', () => {
