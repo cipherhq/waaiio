@@ -49,7 +49,17 @@ export function fmtCalendarDate(date: string): string {
   });
 }
 
+/**
+ * A plain `YYYY-MM-DD` string (a SQL DATE such as bookings.date) is a calendar
+ * day, so it shows that day in every time zone (#1722). `new Date('2027-01-01')`
+ * is midnight UTC, which is the previous day west of UTC. Timestamps and Date
+ * objects are shown in the viewer's time zone, as before.
+ */
 export function fmtDate(date: string | Date): string {
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const day = fmtCalendarDate(date);
+    if (day !== '—') return day;
+  }
   return new Date(date).toLocaleDateString('en-GB', {
     day: 'numeric',
     month: 'short',
