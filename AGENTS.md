@@ -44,6 +44,7 @@ Read and follow both documents before any substantive work. The Operating Order 
 - Never claim a test runs in CI without evidence for that specific test: the test file, the CI job and step that runs it (shown in `.github/workflows/ci.yml`), the test count, the skip count (must be zero for that test file), and the exact SHA. Unrelated, intentionally skipped tests elsewhere do not invalidate a run. A green CI run alone does not prove a test ran. A database-level SQL test must never be reported as a completed HTTP route test.
 - Never report a requirement as met by substituting a different test or approach. If the required thing is not feasible, stop and say exactly why.
 - Security tests must fail, not skip, in CI when their database or configuration is missing.
+- **Two code-impact checks must agree (Owner, 2026-12-31).** Once CodeRabbit is installed on the repository, every PR gets two independent impact checks: Serena (run by reviewers A and B) and CodeRabbit's own review. If they disagree about what a change touches or breaks, the PR is blocked until the coordinator investigates at the exact head with grep and tests, records the finding on the PR, and the change is fixed or the disagreement is shown to be a false alarm. The coordinator decides this as CTO; it is not queued to the Owner. Until CodeRabbit is active, Serena plus grep is the check.
 
 ## Rules for all agents
 
