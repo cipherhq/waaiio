@@ -1,0 +1,45 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_phone text",
+    "body_sha256": "bbcc963fb25653f9bcec32913c23a914e4484dc496c120e65b127575be4cf997",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "integer",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "7699f75153c277c96f76ceab1e260073081b0df104ac4b34a57290b3d8fe3b0f",
+   "identity": "function:public.svc_erase_scan_to_pay_contacts(p_business_id uuid, p_phone text)",
+   "operation": "add"
+  }
+ ],
+ "migration": "722_scan_to_pay_contact_erase.sql",
+ "migration_sha256": "6df297421110a4a340c2b9f9765404afd7ce78c89dbe5771fea6c5030997f21f",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
