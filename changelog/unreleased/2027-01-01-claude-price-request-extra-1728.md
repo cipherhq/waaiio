@@ -9,7 +9,7 @@
   - one new English line explains this (wording approved by the Owner on 2027-01-01): "💬 Some extras are priced by the shop. Submit a price request and they'll send you a price:".
   - A typed "confirm", "yes" or "done" on that summary sends the price request. It no longer tries to place a fixed-price order.
 - **Waaiio Delivery:** a price request is never served by Waaiio Delivery (WD-F19).
-  - Adding a `quote`-priced extra records its id in `_quote_addon_ids`. Waaiio Delivery is not offered while the cart (or the item being built) still holds one of those extras. This is worked out from the cart each time, so removing the item makes Waaiio Delivery available again.
+  - Adding a `quote`-priced extra records its id in `_quote_addon_ids`. Waaiio Delivery is not offered while the cart (or the item being built) still holds one of those extras. This is worked out from the cart each time, so removing the item makes Waaiio Delivery available again. The summary refreshes the list from each extra's current price type, so an extra the shop reprices to a fixed price stops blocking Waaiio Delivery.
   - A Waaiio Delivery choice made before the extra was added is dropped at the summary before it can be re-quoted. The customer then picks another delivery option.
 - **New test:** `lib/bot/flows/__tests__/ordering-quote-extra-1728.test.ts`.
 

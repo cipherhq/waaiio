@@ -2662,10 +2662,16 @@ export const orderingFlow: FlowDefinition = {
                     warnings.push(`💰 Add-on *${a.name}* price updated: ${formatCurrency(a.price, cc)} → ${formatCurrency(cur.price, cc)}`);
                     a.price = cur.price;
                   }
+                  // The extra's price type as the shop has it now: a Price Request adds the id, any other price type
+                  // removes it, so an extra repriced while in the cart no longer keeps Waaiio Delivery off.
+                  const quoteIds = new Set((d._quote_addon_ids as string[] | undefined) || []);
                   if (cur.price_type === 'quote') {
                     hasQuoteExtra = true; d._quote_extra_cart = true;
-                    d._quote_addon_ids = [...new Set([...((d._quote_addon_ids as string[]) || []), cur.id as string])];
+                    quoteIds.add(cur.id as string);
+                  } else {
+                    quoteIds.delete(cur.id as string);
                   }
+                  d._quote_addon_ids = [...quoteIds];
                   validAddons.push(a);
                 }
                 item.addons = validAddons;

@@ -136,6 +136,20 @@ describe('#1728 Price Request extra at the order summary', () => {
     expect(ctx.session.session_data._wd_offer).toBeUndefined();
   });
 
+  it('lets Waaiio Delivery back once the shop reprices the extra from Price Request to a fixed price', async () => {
+    const { review, get } = await steps();
+    h.order.mockResolvedValue({ server_total: 10, server_discount: 0, server_volume_discount: 0, server_addons_total: 0, tax_snapshot: null });
+    // The extra was a Price Request when added; the shop has since given it a fixed price.
+    const ctx = context('fixed', { cart: cartWithExtra(), delivery_type: 'pickup', _quote_addon_ids: ['a'] });
+    const text = JSON.stringify(await review.prompt!(ctx));
+    expect(text).toContain('confirm_order');
+    expect(ctx.session.session_data._quote_addon_ids).toEqual([]);
+    h.eligibility.mockResolvedValue({ eligible: true, blockers: [] });
+    await get('select_delivery_zone').skipIf!(ctx);
+    expect(h.eligibility).toHaveBeenCalledTimes(1);
+    expect(ctx.session.session_data._wd_can).toBe(true);
+  });
+
   // Regression guard (Graphify finding on #1771, not valid at this head): WAAIIO_DELIVERY_PAYMENT_READY is true, so the
   // delivery payment check never answers first, and a typed confirm on a price-request cart reaches the price request.
   it('sends a typed confirm on a price-request cart to the price request even with a Waaiio Delivery choice', async () => {
