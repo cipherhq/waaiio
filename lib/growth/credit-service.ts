@@ -8,22 +8,25 @@ export interface CreditBalance {
   breakdown: Array<{ type: string; remaining: number; expiresAt?: string }>;
 }
 
+/** Throws when either read fails, so a caller never shows a failed read as 0 credits (#1720). */
 export async function getBalance(supabase: SupabaseClient, businessId: string): Promise<CreditBalance> {
-  const { data: credits } = await supabase
+  const { data: credits, error: creditsError } = await supabase
     .from('growth_credits')
     .select('type, remaining, expires_at')
     .eq('business_id', businessId)
     .gt('remaining', 0)
     .or('expires_at.is.null,expires_at.gt.' + new Date().toISOString());
+  if (creditsError) throw new Error(`growth_credits read failed: ${creditsError.message}`);
 
   const total = (credits || []).reduce((sum, c) => sum + c.remaining, 0);
 
   // Get reserved credits from active campaigns
-  const { data: reserved } = await supabase
+  const { data: reserved, error: reservedError } = await supabase
     .from('growth_campaigns')
     .select('credits_reserved, credits_consumed')
     .eq('business_id', businessId)
     .in('status', ['draft', 'scheduled', 'sending']);
+  if (reservedError) throw new Error(`growth_campaigns read failed: ${reservedError.message}`);
 
   const totalReserved = (reserved || []).reduce((sum, c) =>
     sum + ((c.credits_reserved || 0) - (c.credits_consumed || 0)), 0);
