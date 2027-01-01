@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
 
         lines.push('', 'Feel free to reach out again if you need anything else.');
 
-        await sender.sendText({ to: phone, text: lines.join('\n') });
+        await sender.sendText({ messageCategory: 'service', to: phone, text: lines.join('\n') });
       } catch (err) {
         logger.error('[QUOTE-REJECT] WhatsApp notification error:', err);
       }

@@ -73,6 +73,7 @@ export async function POST(request: NextRequest) {
     const l10n = await resolveProactiveLocalization(serviceClient, reservation.guest_phone, businessId);
     const checkInLabel = formatDisplayDate(reservation.check_in, 'short', l10n.language, biz.country_code || 'NG');
     await resolved.sender.sendText({
+      messageCategory: 'service',
       to: toPhone,
       text: fillFlowCopy(l10n.language, 'notification.reservation_cancelled', { businessName: biz.name, referenceCode: reservation.reference_code, checkInDate: checkInLabel }),
     });

@@ -91,7 +91,7 @@ async function sendNotifications({
       const displayDate = formatDisplayDate(date, 'long', l10n.language, bizCc);
       const msg = fillFlowCopy(l10n.language, 'notification.waitlist_slot_open', { name, businessName, displayDate });
 
-      await resolved.sender.sendText({ to: phone, text: msg });
+      await resolved.sender.sendText({ messageCategory: 'service', to: phone, text: msg });
       await supabase
         .from('waitlist_entries')
         .update({ status: 'notified', notified_at: new Date().toISOString() })

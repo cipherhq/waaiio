@@ -135,6 +135,7 @@ export async function GET(request: NextRequest) {
             : null;
 
           const result = await sendOrEmail({
+            messageCategory: 'service',
             supabase,
             sender: resolved.sender,
             to: booking.guest_phone.replace(/^\+/, ''),
@@ -201,6 +202,7 @@ export async function GET(request: NextRequest) {
           : null;
 
         const result = await sendOrEmail({
+          messageCategory: 'service',
           supabase,
           sender: resolved.sender,
           to: res.guest_phone.replace(/^\+/, ''),
@@ -266,6 +268,7 @@ export async function GET(request: NextRequest) {
           : null;
 
         const result = await sendOrEmail({
+          messageCategory: 'service',
           supabase,
           sender: resolved.sender,
           to: ticket.guest_phone.replace(/^\+/, ''),

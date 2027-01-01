@@ -266,6 +266,7 @@ export async function POST(request: NextRequest) {
                   imgUrl = `${appUrlForImg}/api/images/convert?url=${encodeURIComponent(imgUrl)}`;
                 }
                 await resolved.sender.sendImage({
+                  messageCategory: 'service',
                   to: phone,
                   imageUrl: imgUrl,
                   caption: `${hostName ? `${hostName} invites you to ` : ''}${inviteTarget.name}`,
@@ -276,6 +277,7 @@ export async function POST(request: NextRequest) {
             }
 
             await resolved.sender.sendButtons({
+              messageCategory: 'service',
               to: phone,
               body: message,
               buttons: [
@@ -612,7 +614,7 @@ export async function PUT(request: NextRequest) {
         // Try direct text first (works within 24h window)
         let messageSent = false;
         try {
-          await resolved.sender.sendText({ to: invite.guest_phone, text: message });
+          await resolved.sender.sendText({ messageCategory: 'service', to: invite.guest_phone, text: message });
           messageSent = true;
         } catch {
           // Outside 24h window — fall back to template

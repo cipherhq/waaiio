@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
             ? order.delivery_phone!.slice(1)
             : order.delivery_phone!;
           const message = messageTemplate.replace('{ref}', order.reference_code).replace('{biz}', bizName);
-          await sender.sendText({ to: phone, text: message });
+          await sender.sendText({ messageCategory: 'service', to: phone, text: message });
         });
 
       const results = await Promise.allSettled(notifications);

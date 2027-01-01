@@ -99,7 +99,8 @@ export async function POST(request: NextRequest) {
             emailOpt = { address: customerEmail, subject: tmpl.subject, html: tmpl.html };
           }
 
-          await sendOrEmail({
+          const delivery = await sendOrEmail({
+            messageCategory: 'service',
             supabase,
             sender: resolved.sender,
             to: phone,
@@ -109,7 +110,10 @@ export async function POST(request: NextRequest) {
             alwaysEmail: true,
             emailBlock: { send: 'waitlist_spot_opened', businessId },
           });
+          sent = delivery.whatsapp === 'sent' || delivery.email === 'sent';
         }
+        // #1710: nothing reached the customer; keep the entry waiting so it can be notified again.
+        if (!sent) continue;
 
         await supabase
           .from('waitlist_entries')
