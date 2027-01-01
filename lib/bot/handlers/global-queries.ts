@@ -555,6 +555,28 @@ export async function handleGlobalQuery(params: GlobalQueryParams): Promise<{ ha
 
   // ── Loyalty ──
   if (isLoyaltyQuery(text)) {
+    // #1739: inside a shop's open chat, move that same session to the loyalty menu (as My Account
+    // does). A new row would lose the shared-number binding and channel keys, so the next tap
+    // (Redeem Reward) would land in a session with no business.
+    if (session?.business_id) {
+      const caps = await getEnabledCapabilities(supabase, session.business_id);
+      if (!caps.includes('loyalty')) {
+        await sendText(from, "This business doesn't have a loyalty program. Send *Hi* to start over.");
+        return { handled: true, session };
+      }
+      session.session_data = { ...session.session_data, loyalty_business_id: session.business_id };
+      session.current_step = 'loyalty_menu';
+      await supabase.from('bot_sessions')
+        .update({ current_step: 'loyalty_menu', session_data: session.session_data })
+        .eq('id', session.id);
+      const { data: biz } = await supabase
+        .from('businesses')
+        .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway, wa_method')
+        .eq('id', session.business_id)
+        .single();
+      await flowExecutor.execute(from, '', session, biz as BusinessRecord | null);
+      return { handled: true, session };
+    }
     if (session) {
       await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
     }
