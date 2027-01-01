@@ -423,7 +423,7 @@ function wdOfferable(ctx: FlowContext): boolean {
   const d = ctx.session.session_data;
   const meta = (ctx.business?.metadata || {}) as Record<string, unknown>;
   return !!ctx.business && !!ctx.session.id && !meta.logistics_mode && !d.custom_order_started && !d._force_quote_mode
-    && !d._has_negotiable_addon;
+    && !d._has_negotiable_addon && !d._has_quote_addon;
 }
 
 async function wdEligibility(ctx: FlowContext) {
@@ -1535,6 +1535,8 @@ export const orderingFlow: FlowDefinition = {
         addons.push({ id: addon.id, name: addon.name, price: addon.price, quantity: 1 });
         d.current_addons = addons;
         d._has_negotiable_addon = d._has_negotiable_addon || addon.is_negotiable;
+        // #1728: a "Price Request" extra makes this a price request, which Waaiio Delivery never serves (WD-F19).
+        if (addon.price_type === 'quote') d._has_quote_addon = true;
         delete d._selected_addon;
         delete d._addon_action;
 
@@ -2559,6 +2561,10 @@ export const orderingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         let cart = (d.cart as CartItem[]) || [];
         const cc = (ctx.business?.country_code || 'NG') as CountryCode;
+        // #1728 (Owner 2026-12-31): a "Price Request" extra (price_type 'quote') has no fixed price, so the order
+        // authority refuses it. Such a cart goes to the shop as a price request, like a custom order.
+        let hasQuoteExtra = false;
+        delete d._quote_extra_cart;
 
         // ── Cart validation: verify current prices and stock ──
         if (cart.length > 0 && ctx.business) {
@@ -2626,7 +2632,7 @@ export const orderingFlow: FlowDefinition = {
               if (addonIds.length > 0) {
                 const { data: currentAddons } = await ctx.supabase
                   .from('product_addons')
-                  .select('id, name, price, is_active, business_id, product_id')
+                  .select('id, name, price, price_type, is_active, business_id, product_id')
                   .in('id', addonIds);
                 const addonMap = new Map((currentAddons || []).map((a: any) => [a.id, a]));
                 const validAddons: Array<{ id: string; name: string; price: number; quantity?: number }> = [];
@@ -2644,6 +2650,7 @@ export const orderingFlow: FlowDefinition = {
                     warnings.push(`💰 Add-on *${a.name}* price updated: ${formatCurrency(a.price, cc)} → ${formatCurrency(cur.price, cc)}`);
                     a.price = cur.price;
                   }
+                  if (cur.price_type === 'quote') { hasQuoteExtra = true; d._quote_extra_cart = true; }
                   validAddons.push(a);
                 }
                 item.addons = validAddons;
@@ -2763,7 +2770,7 @@ export const orderingFlow: FlowDefinition = {
         const deliveryCost = zoneName ? zonePrice : shippingCost;
         let total = Math.max(0, subtotal + addonsTotal - volumeDiscountTotal - promoDiscount + deliveryCost);
         delete d._tax_snapshot;
-        if (!d.custom_order_started && !d._force_quote_mode) {
+        if (!d.custom_order_started && !d._force_quote_mode && !hasQuoteExtra) {
           try {
             const quote = await quoteOrderTax(ctx.supabase, {
               businessId: ctx.business!.id, userId: ctx.session.user_id ?? null, sessionId: ctx.session.id,
@@ -2881,7 +2888,7 @@ export const orderingFlow: FlowDefinition = {
         }
 
         const hasNegotiable = !!d._has_negotiable_addon;
-        const isForceQuote = isCustomOrder || !!d._force_quote_mode;
+        const isForceQuote = isCustomOrder || !!d._force_quote_mode || hasQuoteExtra;
 
         const buttons = isForceQuote
           ? [
@@ -2909,7 +2916,9 @@ export const orderingFlow: FlowDefinition = {
           summary.push('', `📎 Terms: ${termsUrl268}`);
         }
 
-        const bodyText = isForceQuote
+        const bodyText = hasQuoteExtra && !isCustomOrder && !d._force_quote_mode
+          ? summary.join('\n') + '\n\n💬 Some extras are priced by the shop. Submit a price request and they\'ll send you a price:'
+          : isForceQuote
           ? summary.join('\n') + '\n\nThis is a custom order. Submit a price request:'
           : hasNegotiable
           ? summary.join('\n') + '\n\nSome items have negotiable pricing.'
@@ -2937,6 +2946,8 @@ export const orderingFlow: FlowDefinition = {
         if (confirming && ctx.session.session_data._wd_chosen && !WAAIIO_DELIVERY_PAYMENT_READY) {
           return { valid: false, errorMessage: WD_COPY.error };
         }
+        // #1728: a cart with a "Price Request" extra has no fixed price; a typed "confirm" sends the price request.
+        if (confirming && ctx.session.session_data._quote_extra_cart) return { valid: true, data: { _order_action: 'quote' } };
         if (confirming) return { valid: true, data: { _order_action: 'confirm', _terms_accepted: true } };
         if (input === 'request_quote' || /\b(quote)\b/i.test(input)) return { valid: true, data: { _order_action: 'quote' } };
         if (input === 'add_more_items' || /\b(add more|more items|browse|keep shopping)\b/i.test(input)) return { valid: true, data: { _order_action: 'add_more' } };
