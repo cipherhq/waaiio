@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
 import { queueMerchantAlert } from '@/lib/merchant-notifications/alerts';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface NotifyChargeFailedOpts {
   subscriptionId: string;
@@ -54,7 +54,7 @@ export async function notifyCustomerChargeFailed(
   // Look up business name
   const { data: business } = await supabase
     .from('businesses')
-    .select('name, subscription_tier')
+    .select('name, subscription_tier, is_whitelabel')
     .eq('id', businessId)
     .single();
 
@@ -109,7 +109,7 @@ export async function notifyCustomerChargeFailed(
           address: customerEmail,
           subject: `Payment failed for ${serviceName} at ${businessName}`,
           // E3: escaped values in the shop's layout; same words.
-          html: wrap(`<p>Hi,</p><p>Your recurring payment of <strong>${escText(formattedAmount)}</strong> for <strong>${escText(serviceName)}</strong> at <strong>${escText(businessName)}</strong> was not successful.</p><p>Please update your payment method or contact the business to avoid service interruption.</p><p>— Waaiio</p>`, { businessName: business?.name || undefined, whitelabel: isWhiteLabel(business?.subscription_tier), shopEmail: true }),
+          html: wrap(`<p>Hi,</p><p>Your recurring payment of <strong>${escText(formattedAmount)}</strong> for <strong>${escText(serviceName)}</strong> at <strong>${escText(businessName)}</strong> was not successful.</p><p>Please update your payment method or contact the business to avoid service interruption.</p>${isBusinessWhiteLabel(business?.subscription_tier, business?.is_whitelabel) ? '' : '<p>— Waaiio</p>'}`, { businessName: business?.name || undefined, whitelabel: isBusinessWhiteLabel(business?.subscription_tier, business?.is_whitelabel), shopEmail: true }),
         }
       : null,
     businessName,

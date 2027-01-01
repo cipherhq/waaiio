@@ -135,7 +135,7 @@ export async function handleChatHandoff(
     if (now - lastEmailAt > 30 * 60 * 1000) {
       const { data: biz } = await supabase
         .from('businesses')
-        .select('name, subscription_tier, profiles:owner_id (email)')
+        .select('name, subscription_tier, is_whitelabel, profiles:owner_id (email)')
         .eq('id', session.business_id)
         .single();
       const ownerEmail = (biz?.profiles as any)?.email;
@@ -149,7 +149,7 @@ export async function handleChatHandoff(
           html: wrap(`<p><strong>${escText(displayName)}</strong> sent you a message:</p>
                  <blockquote style="border-left: 3px solid #6C2BD9; padding-left: 12px; color: #333;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</blockquote>
                  <p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/chat" style="color: #6C2BD9; font-weight: bold;">Reply in your dashboard</a></p>
-                 ${getPoweredByHtml(biz.subscription_tier)}`),
+                 ${getPoweredByHtml(biz.subscription_tier, biz.is_whitelabel)}`),
         }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
         session.session_data._last_chat_email_at = now;
         if (guardSharedVoice && !(await guardSharedVoice())) return;
@@ -306,7 +306,7 @@ export async function handleChatStart(
       if (nowMs - lastEmailAt > 30 * 60 * 1000) {
         const { data: bizForEmail } = await supabase
           .from('businesses')
-          .select('name, subscription_tier, profiles:owner_id (email)')
+          .select('name, subscription_tier, is_whitelabel, profiles:owner_id (email)')
           .eq('id', session.business_id)
           .single();
         const ownerEmailAddr = (bizForEmail?.profiles as any)?.email;
@@ -320,7 +320,7 @@ export async function handleChatStart(
             html: wrap(`<p><strong>${escText(displayName)}</strong> sent you a message:</p>
                    <blockquote style="border-left: 3px solid #6C2BD9; padding-left: 12px; color: #333;">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</blockquote>
                    <p><a href="${process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com'}/dashboard/chat" style="color: #6C2BD9; font-weight: bold;">Reply in your dashboard</a></p>
-                   ${getPoweredByHtml(bizForEmail.subscription_tier)}`),
+                   ${getPoweredByHtml(bizForEmail.subscription_tier, bizForEmail.is_whitelabel)}`),
           }).catch(err => logger.error('[CHAT-HANDOFF] Failed to send chat notification email:', err));
           session.session_data._last_chat_email_at = nowMs;
           if (guardSharedVoice && !(await guardSharedVoice())) return;

@@ -1358,7 +1358,7 @@ export const paymentFlow: FlowDefinition = {
               `Your ${label} payment of *${formatCurrency(amount, cc)}* for *${serviceName}* will be active once you complete the setup above.`,
               '',
               `To manage your recurring payments, type *subscriptions* anytime.`,
-              ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
+              ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', getFlowCopy(ctx.copyLang, 'greeting.powered_by')] : []),
             ].join('\n'),
           }];
         }
@@ -1432,7 +1432,7 @@ export const paymentFlow: FlowDefinition = {
             `We appreciate your support. 🙏`,
             '',
             ...tips,
-            ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
+            ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', getFlowCopy(ctx.copyLang, 'greeting.powered_by')] : []),
           ].join('\n'),
         }];
       },

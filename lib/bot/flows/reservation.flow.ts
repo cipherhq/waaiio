@@ -1274,7 +1274,7 @@ export const reservationFlow: FlowDefinition = {
             'See you soon!',
             resCalLinks ? resCalLinks : null,
             '',
-            ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
+            ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', getFlowCopy(ctx.copyLang, 'greeting.powered_by')] : []),
           ].filter(Boolean).join('\n'),
         }];
       },

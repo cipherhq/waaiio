@@ -312,7 +312,7 @@ export async function GET(request: NextRequest) {
   // ── Overdue invoice reminders ──
   const { data: overdueInvoices } = await supabase
     .from('invoices')
-    .select('id, customer_email, customer_phone, customer_name, total_amount, due_date, business_id, businesses!inner(name, country_code, subscription_tier)')
+    .select('id, customer_email, customer_phone, customer_name, total_amount, due_date, business_id, businesses!inner(name, country_code, subscription_tier, is_whitelabel)')
     .eq('status', 'overdue');
 
   for (const inv of overdueInvoices || []) {
@@ -327,7 +327,7 @@ export async function GET(request: NextRequest) {
       await sendEmail({
         to: inv.customer_email,
         subject: `Reminder: Invoice overdue — ${bizName}`,
-        html: wrap(`<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`, { businessName: (inv as any).businesses?.name || undefined, whitelabel: (inv as { businesses?: { subscription_tier?: string | null } }).businesses?.subscription_tier === 'business', shopEmail: true }),
+        html: wrap(`<p>Hi ${escText(inv.customer_name || 'there')},</p><p>Your invoice from <strong>${escText(bizName)}</strong> for <strong>${escText(inv.total_amount)}</strong> was due on ${escText(inv.due_date)}.</p><p>Please complete your payment at your earliest convenience.</p>`, { businessName: (inv as any).businesses?.name || undefined, whitelabel: (inv as { businesses?: { is_whitelabel?: boolean | null } }).businesses?.is_whitelabel === true || (inv as { businesses?: { subscription_tier?: string | null } }).businesses?.subscription_tier === 'business', shopEmail: true }),
       }).catch(() => {});
       remindersSent++;
     }

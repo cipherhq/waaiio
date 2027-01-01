@@ -85,7 +85,7 @@ export async function POST(request: NextRequest) {
     // Fetch full business details for broadcast logic
     const { data: business } = await service
       .from('businesses')
-      .select('id, owner_id, name, subscription_tier, country_code')
+      .select('id, owner_id, name, subscription_tier, is_whitelabel, country_code')
       .eq('id', business_id)
       .single();
 
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (emailMode) {
-      const result = await dispatchNativeFormEmails({ db: service, businessId: business_id, businessName: business.name, whitelabel: business.subscription_tier === 'business',
+      const result = await dispatchNativeFormEmails({ db: service, businessId: business_id, businessName: business.name, whitelabel: business.is_whitelabel === true || business.subscription_tier === 'business',
         responseIds, requestId: body.request_id, message });
       return NextResponse.json({ ...result, channel: 'email', success: result.accepted === result.total });
     }

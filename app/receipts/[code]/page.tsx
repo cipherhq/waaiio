@@ -19,7 +19,7 @@ async function getReceiptData(code: string) {
       `id, reference_code, date, time, status, total_amount, deposit_amount, deposit_status,
        guest_name, guest_phone, created_at,
        services(name),
-       businesses!inner(name, logo_url, country_code, is_active, subscription_tier)`
+       businesses!inner(name, logo_url, country_code, is_active, subscription_tier, is_whitelabel)`
     )
     .eq('reference_code', code)
     .eq('businesses.is_active', true)
@@ -33,6 +33,7 @@ async function getReceiptData(code: string) {
     country_code: string | null;
     is_active: boolean;
     subscription_tier?: string;
+    is_whitelabel?: boolean | null;
   } | null;
 
   const service = booking.services as unknown as { name: string } | null;
@@ -74,6 +75,7 @@ async function getReceiptData(code: string) {
     status: isPaid ? 'Paid' : 'Pending',
     countryCode,
     subscriptionTier: business?.subscription_tier || 'free',
+    isWhitelabel: business?.is_whitelabel === true,
   };
 }
 

@@ -281,7 +281,7 @@ export async function handleMyBookings(
 
           const { data: business } = await supabase
             .from('businesses')
-            .select('name, country_code')
+            .select('name, country_code, subscription_tier, is_whitelabel')
             .eq('id', cancelledRes.business_id)
             .maybeSingle();
           const amountDisplay = formatCurrency(amount, business?.country_code || 'NG');
@@ -326,7 +326,7 @@ export async function handleMyBookings(
             supabase,
             businessId: cancelledRes.business_id,
             subject: 'Booking cancelled — refund needed',
-            emailHtml: `<p><strong>${esc(guestFirstName)}</strong> cancelled reservation <strong>${esc(cancelledRes.reference_code || '')}</strong> after paying ${esc(amountDisplay)}. A refund is needed.</p><p>Review it in your dashboard.</p>${getPoweredByHtml(null)}`,
+            emailHtml: `<p><strong>${esc(guestFirstName)}</strong> cancelled reservation <strong>${esc(cancelledRes.reference_code || '')}</strong> after paying ${esc(amountDisplay)}. A refund is needed.</p><p>Review it in your dashboard.</p>${getPoweredByHtml(business?.subscription_tier, business?.is_whitelabel)}`,
             whatsappText: '',
           }).catch(err => logger.error('[MY-BOOKINGS] Cancel refund owner email failed:', err));
         } else {

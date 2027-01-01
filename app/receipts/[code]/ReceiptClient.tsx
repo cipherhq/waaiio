@@ -1,6 +1,6 @@
 'use client';
 
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface ReceiptData {
   referenceCode: string;
@@ -17,6 +17,7 @@ interface ReceiptData {
   status: string;
   countryCode: string;
   subscriptionTier?: string;
+  isWhitelabel?: boolean;
 }
 
 function formatDate(iso: string): string {
@@ -162,7 +163,7 @@ export function ReceiptClient({ data }: { data: ReceiptData }) {
         </div>
 
         {/* Footer */}
-        {!isWhiteLabel(data.subscriptionTier) && (
+        {!isBusinessWhiteLabel(data.subscriptionTier, data.isWhitelabel) && (
           <p className="mt-6 text-center text-xs text-gray-400 print:mt-8">
             Powered by Waaiio
           </p>

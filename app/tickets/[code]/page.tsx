@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import Image from 'next/image';
 import { ReturnToShop } from '@/components/ReturnToShop';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface TicketData {
   return_link?: string | null;
@@ -263,7 +263,7 @@ export default function TicketVerifyPage() {
         </div>
 
         {/* Footer */}
-        {!isWhiteLabel((ticket as any).subscription_tier) && (
+        {!isBusinessWhiteLabel((ticket as any).subscription_tier, (ticket as any).is_whitelabel) && (
           <p className="mt-4 text-center text-xs text-gray-400">
             Powered by Waaiio
           </p>

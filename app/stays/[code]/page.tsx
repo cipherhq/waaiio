@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { ReturnToShop } from '@/components/ReturnToShop';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface StayData {
   return_link?: string | null;
@@ -26,6 +26,7 @@ interface StayData {
   deposit: string | null;
   status: string;
   subscription_tier: string;
+  is_whitelabel?: boolean;
 }
 
 type PageState = 'loading' | 'ready' | 'error';
@@ -172,7 +173,7 @@ export default function StayConfirmationPage() {
           <ReturnToShop link={stay.return_link} />
         </div>
 
-        {!isWhiteLabel(stay.subscription_tier) && (
+        {!isBusinessWhiteLabel(stay.subscription_tier, stay.is_whitelabel) && (
           <p className="mt-4 text-center text-xs text-gray-400">Powered by Waaiio</p>
         )}
       </main>

@@ -5,7 +5,8 @@ import type { HistoryRow, ReceiptData } from '@/lib/pdf/receipt-generator';
 import { loadEntityReceiptTax } from '@/lib/receipts/line-items';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
 import { buildReceiptTax, type ReceiptTaxSource } from '@/lib/tax/receipt';
-import { PRICING_TIERS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { type CountryCode } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import { sanitizeFilterValue } from '@/lib/utils/sanitize';
 export const maxDuration = 60;
@@ -73,7 +74,7 @@ async function handleReceipt(
   // Fetch most recent booking
   const { data: recentBooking } = await supabase
     .from('bookings')
-    .select('id, business_id, tax_snapshot, reference_code, date, status, total_amount, created_at, services(name), businesses(name, country_code, subscription_tier)')
+    .select('id, business_id, tax_snapshot, reference_code, date, status, total_amount, created_at, services(name), businesses(name, country_code, subscription_tier, is_whitelabel)')
     .eq('user_id', userId)
     .in('status', ['completed', 'confirmed', 'pending'])
     .order('created_at', { ascending: false })
@@ -83,7 +84,7 @@ async function handleReceipt(
   // Fetch most recent subscription charge
   const { data: recentCharge } = await supabase
     .from('subscription_charges')
-    .select('id, reference_code, amount, status, created_at, services(name), businesses(name, country_code, subscription_tier)')
+    .select('id, reference_code, amount, status, created_at, services(name), businesses(name, country_code, subscription_tier, is_whitelabel)')
     .eq('user_id', userId)
     .eq('status', 'success')
     .order('created_at', { ascending: false })
@@ -93,7 +94,7 @@ async function handleReceipt(
   // Fetch most recent payment (covers event tickets, general payments, etc.)
   const { data: recentPayment } = await supabase
     .from('payments')
-    .select('id, business_id, tax_allocation, currency, gateway_reference, amount, status, created_at, booking_id, order_id, invoice_id, businesses:business_id(name, country_code, subscription_tier)')
+    .select('id, business_id, tax_allocation, currency, gateway_reference, amount, status, created_at, booking_id, order_id, invoice_id, businesses:business_id(name, country_code, subscription_tier, is_whitelabel)')
     .eq('user_id', userId)
     .eq('status', 'success').eq('dva_sale_visible', true)
     .order('created_at', { ascending: false })
@@ -103,7 +104,7 @@ async function handleReceipt(
   // Fetch most recent paid invoice
   const { data: recentInvoice } = await supabase
     .from('invoices')
-    .select('id, tax_snapshot, currency, invoice_number, total_amount, status, paid_at, created_at, customer_name, customer_phone, business_id, businesses:business_id(name, country_code, subscription_tier)')
+    .select('id, tax_snapshot, currency, invoice_number, total_amount, status, paid_at, created_at, customer_name, customer_phone, business_id, businesses:business_id(name, country_code, subscription_tier, is_whitelabel)')
     .eq('customer_phone', customerPhone)
     .eq('status', 'paid')
     .order('paid_at', { ascending: false })
@@ -115,7 +116,7 @@ async function handleReceipt(
   const phoneN = sanitizeFilterValue(customerPhone.startsWith('+') ? customerPhone.slice(1) : customerPhone);
   const { data: recentDonation } = await supabase
     .from('campaign_donations')
-    .select('id, amount, reference_code, created_at, campaigns:campaign_id(name), businesses:business_id(name, country_code)')
+    .select('id, amount, reference_code, created_at, campaigns:campaign_id(name), businesses:business_id(name, country_code, subscription_tier, is_whitelabel)')
     .or(`donor_phone.eq.${phoneP},donor_phone.eq.${phoneN}`)
     .eq('status', 'success')
     .order('created_at', { ascending: false })
@@ -143,7 +144,7 @@ async function handleReceipt(
 
   let receiptData: ReceiptData;
   if (source === 'booking' && recentBooking) {
-    const biz = recentBooking.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string } | null;
+    const biz = recentBooking.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const svc = recentBooking.services as unknown as { name: string } | null;
     const countryCode = (biz?.country_code || 'NG') as CountryCode;
 
@@ -157,10 +158,10 @@ async function handleReceipt(
       customerName,
       customerPhone,
       countryCode,
-      whitelabel: PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else if (source === 'charge' && recentCharge) {
-    const biz = recentCharge.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string } | null;
+    const biz = recentCharge.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const svc = recentCharge.services as unknown as { name: string } | null;
     const countryCode = (biz?.country_code || 'NG') as CountryCode;
 
@@ -174,10 +175,10 @@ async function handleReceipt(
       customerName,
       customerPhone,
       countryCode,
-      whitelabel: PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else if (source === 'payment' && recentPayment) {
-    const biz = recentPayment.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string } | null;
+    const biz = recentPayment.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const countryCode = (biz?.country_code || 'NG') as CountryCode;
 
     // If payment has a booking_id, try to get the service name from the booking
@@ -204,10 +205,10 @@ async function handleReceipt(
       customerName,
       customerPhone,
       countryCode,
-      whitelabel: PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else if (source === 'invoice' && recentInvoice) {
-    const biz = recentInvoice.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string } | null;
+    const biz = recentInvoice.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const countryCode = (biz?.country_code || 'NG') as CountryCode;
 
     receiptData = {
@@ -220,10 +221,10 @@ async function handleReceipt(
       customerName: recentInvoice.customer_name || customerName,
       customerPhone,
       countryCode,
-      whitelabel: PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else if (source === 'donation' && recentDonation) {
-    const biz = recentDonation.businesses as unknown as { name: string; country_code?: string } | null;
+    const biz = recentDonation.businesses as unknown as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const campaign = recentDonation.campaigns as unknown as { name: string } | null;
     const countryCode = (biz?.country_code || 'NG') as CountryCode;
 
@@ -237,7 +238,7 @@ async function handleReceipt(
       customerName,
       customerPhone,
       countryCode,
-      whitelabel: false,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     };
   } else {
     return NextResponse.json({ error: 'No transactions found' }, { status: 404 });

@@ -552,11 +552,11 @@ export async function sendProactiveConfirmation(
   let optInBusinessName: string | null = null;
   try {
     const { data: bizTier } = await supabase.from('businesses').select('name, subscription_tier, is_whitelabel').eq('id', businessId).single();
-    const { isWhiteLabel } = await import('@/lib/whitelabel');
+    const { isBusinessWhiteLabel } = await import('@/lib/whitelabel');
     subscriptionTier = (bizTier?.subscription_tier as string | null | undefined) ?? null;
     businessIsWhitelabel = (bizTier?.is_whitelabel as boolean | null | undefined) ?? null;
     optInBusinessName = (bizTier?.name as string | null | undefined) ?? null;
-    isWl = isWhiteLabel(subscriptionTier);
+    isWl = isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel);
   } catch { /* non-critical */ }
 
   // Read DVA origin even if the current recipient is absent. An explicitly

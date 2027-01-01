@@ -4,7 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { isStagingWhatsAppRouting, loadStagingDesignatedChannel } from '@/lib/channels/staging-whatsapp-routing';
 import { LEGACY_SHARED_ROUTING_PRIORITY } from '@/lib/channels/shared-routing-priority';
 import { logger } from '@/lib/logger';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { resolvePaymentFromRef } from '@/lib/payments/payment-success-resolver';
 import { reconcileAndConfirm, getConfirmationMessage, lateReturnTab } from '@/lib/payments/payment-success-helpers';
 import { returnPageContent, lateDueDate, resolvedReturnPage } from '@/lib/payments/late-payment-words';
@@ -97,6 +97,7 @@ export default async function PaymentSuccessPage({
   let ticketCodes: string[] = [];
   let hasPhone = false;
   let subscriptionTier = 'free';
+  let businessIsWhitelabel: boolean | null = null;
   let exactOriginFailed = false;
   // F17: non-null when the payment landed on a closed/under-review order (LW3/LW18).
   let lateRender: { mark: string; heading: string; body: string; tab: string } | null = null;
@@ -123,8 +124,9 @@ export default async function PaymentSuccessPage({
           // No line, merchant, amount or status disclosure from a bare provider reference.
           return <main className="flex min-h-screen flex-col items-center justify-center p-4 text-center"><h1 className="text-xl font-semibold">Open your order</h1><WebOrderReturn orderId={managed.order_id} confirmed={false} /></main>;
         }
-        const biz = payment.businesses as unknown as { phone: string; name: string; country_code?: string; subscription_tier?: string } | null;
+        const biz = payment.businesses as unknown as { phone: string; name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
         if (biz?.subscription_tier) subscriptionTier = biz.subscription_tier;
+        if (typeof biz?.is_whitelabel === 'boolean') businessIsWhitelabel = biz.is_whitelabel;
 
         // ── #230/#231: Exact-origin Return to WhatsApp resolution ──
         // WhatsApp-origin payments (where _confirmation_origin === 'whatsapp')
@@ -312,7 +314,7 @@ export default async function PaymentSuccessPage({
         <div className="mx-auto max-w-sm">
           <h1 className="text-2xl font-bold text-gray-900">{UNAVAILABLE_HEADING}</h1>
           <p className="mt-3 text-sm text-gray-600 leading-relaxed">{UNAVAILABLE_TEXT}</p>
-          {!isWhiteLabel(subscriptionTier) && (
+          {!isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -335,7 +337,7 @@ export default async function PaymentSuccessPage({
           {webOrderId
             ? <WebOrderReturn orderId={webOrderId} confirmed={false} />
             : !exactOriginFailed && <ReturnToWhatsApp phone={businessPhone} />}
-          {!isWhiteLabel(subscriptionTier) && (
+          {!isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -356,7 +358,7 @@ export default async function PaymentSuccessPage({
           )}
           {webOrderSummary && <WebOrderSummaryCard summary={webOrderSummary} />}
           <WebOrderReturn orderId={webOrderId} confirmed={confirmed} />
-          {!isWhiteLabel(subscriptionTier) && (
+          {!isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -396,7 +398,7 @@ export default async function PaymentSuccessPage({
         )}
         {/* Show "Return to WhatsApp" only when not exact-origin-failed (web-shop orders returned above) */}
         {!webOrderId && !exactOriginFailed && (!isWebChannel || hasPhone) && <ReturnToWhatsApp phone={businessPhone} />}
-        {!isWhiteLabel(subscriptionTier) && (
+        {!isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel) && (
           <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
         )}
       </div>

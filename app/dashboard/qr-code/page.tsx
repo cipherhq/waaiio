@@ -6,7 +6,7 @@ import { StyledQRCode } from '@/components/ui/StyledQRCode';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { queryChannelsPublic } from '@/lib/supabase/safe-view-query';
-import { PRICING_TIERS, type SubscriptionTier } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { buildMerchantLink, type MerchantLinkAction } from '@/lib/url';
 
@@ -109,7 +109,7 @@ export default function QRCodePage() {
   const businessIsShared = !business.wa_method || business.wa_method === 'shared';
   const isSharedNumber = isQueueTemplate ? resolvedChannelIsShared : businessIsShared;
   const routingCode = isSharedNumber ? (business.bot_code || '') : '';
-  const isWhitelabel = PRICING_TIERS[(business.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true;
+  const isWhitelabel = isBusinessWhiteLabel(business.subscription_tier, business.is_whitelabel);
   const [copied, setCopied] = useState(false);
   // The template selects the action on both shared and dedicated numbers.
   const deepLinkSuffix = useMemo(() => {

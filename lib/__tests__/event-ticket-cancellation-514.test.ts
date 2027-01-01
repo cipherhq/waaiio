@@ -12,7 +12,7 @@ vi.mock('@/lib/pdf/ticket-generator', () => ({ generateTicketsPdf: mocks.pdf }))
 vi.mock('@/lib/payments/proactive-localization', () => ({ resolveProactiveLocalization: vi.fn().mockResolvedValue({ language: 'en' }) }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: mocks.email }));
 vi.mock('@/lib/email/templates', () => ({ ticketConfirmationEmail: mocks.template }));
-vi.mock('@/lib/whitelabel', () => ({ isWhiteLabel: () => false }));
+vi.mock('@/lib/whitelabel', () => ({ isWhiteLabel: () => false, isBusinessWhiteLabel: () => false }));
 vi.mock('@/lib/payments/session-terminalization', () => ({ terminalizeOriginatingSession: vi.fn().mockResolvedValue({ status: 'no_origin' }) }));
 
 vi.mock('@/lib/webhooks/dispatcher', () => ({ dispatchWebhook: mocks.dispatch }));
