@@ -79,7 +79,7 @@ function database() {
       return { data: { donation_id: 'don-1', created: true }, error: null };
     },
   };
-  return { db: db as unknown as SupabaseClient, tables };
+  return { db: db as unknown as SupabaseClient, tables, payments, donations };
 }
 
 function donor(db: SupabaseClient): FlowContext {
@@ -118,15 +118,33 @@ describe('#1714 donation payment moves to the await step after its prompt', () =
     const ctx = donor(state.db);
     const text = await showPaymentStep(ctx);
     expect(text).toContain('sent_transfer');
+    // The bank details are shown once, with the payment step's prompt.
+    expect(text.split('BANK DETAILS')).toHaveLength(2);
+    expect(mock.createPendingTransfer).toHaveBeenCalledTimes(1);
     expect(ctx.session.current_step).toBe('await_donation_payment');
     expect(ctx.session.session_data._donation_await_next).toBeUndefined();
     // The step no longer writes bot_sessions itself; the executor saves current_step after the prompt.
     expect(state.tables).not.toContain('bot_sessions');
 
+    const paymentsBefore = structuredClone(state.payments);
+    const donationsBefore = structuredClone(state.donations);
+    const tablesBefore = state.tables.length;
     const awaitStep = getStep(crowdfundingFlow, ctx.session.current_step);
     const tap = await awaitStep.validate!('sent_transfer', ctx);
     expect(tap).toEqual({ valid: false, persistSessionDataOnFailure: true });
     expect(ctx.session.session_data._awaiting_transfer_proof).toBe(true);
+    // The first tap only records that proof is awaited: no payment, donation, amount or transfer changes.
+    expect(state.tables.length).toBe(tablesBefore);
+    expect(state.payments).toEqual(paymentsBefore);
+    expect(state.donations).toEqual(donationsBefore);
+    expect(mock.createPendingTransfer).toHaveBeenCalledTimes(1);
+    expect(ctx.session.session_data.bank_transfer_amount).toBe(5000);
+    // What the donor sees next (the executor re-prompts the await step): the receipt request, not the bank details.
+    const next = JSON.stringify(await awaitStep.prompt(ctx));
+    expect(next).toContain('screenshot');
+    expect(next).toContain('TRF-1');
+    expect(next).not.toContain('BANK DETAILS');
+    expect(next).not.toContain('sent_transfer');
   });
 
   it('online only: the first "I\'ve Paid" tap is handled by the await step', async () => {
