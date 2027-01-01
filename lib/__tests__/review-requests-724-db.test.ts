@@ -194,6 +194,10 @@ describe('M724 review requests (real PostgreSQL)', () => {
       await c1.query('COMMIT');
       expect((await second).rows[0].r).toMatchObject({ claimed: false, reason: 'asked_recently' });
     } finally {
+      // If an assertion failed before COMMIT, end the open transaction (and its advisory lock) and let the
+      // waiting claim finish before the clients go back to the pool.
+      await c1.query('ROLLBACK').catch(() => {});
+      await c2.query('SELECT 1').catch(() => {});
       c1.release();
       c2.release();
     }
