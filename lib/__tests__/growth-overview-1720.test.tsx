@@ -15,7 +15,7 @@ type Row = Record<string, unknown>;
 const SCHEMA: Record<string, string[]> = {
   growth_contacts: ['id', 'business_id', 'first_name', 'last_name', 'phone', 'email', 'country_code', 'birthday', 'tags', 'custom_fields', 'import_id', 'source', 'status', 'created_at', 'updated_at'],
   customer_consents: ['id', 'business_id', 'phone', 'channel', 'purpose', 'status', 'source', 'evidence_reference', 'policy_version', 'granted_at', 'expires_at', 'revoked_at', 'created_by', 'created_at'],
-  messaging_opt_outs: ['id', 'business_id', 'phone', 'resubscribed_at', 'created_at'],
+  messaging_opt_outs: ['id', 'phone', 'business_id', 'channel', 'opt_out_type', 'opted_out_at', 'source_message_id', 'resubscribed_at', 'created_at'],
   growth_imports: ['id', 'business_id', 'filename', 'total_rows', 'valid_rows', 'duplicate_rows', 'invalid_rows', 'status', 'field_mapping', 'created_by', 'created_at', 'completed_at'],
   growth_campaigns: ['id', 'business_id', 'name', 'type', 'status', 'template_id', 'target_segment', 'total_recipients', 'credits_reserved', 'credits_consumed', 'scheduled_at', 'started_at', 'completed_at', 'created_by', 'created_at'],
   growth_credits: ['id', 'business_id', 'type', 'amount', 'remaining', 'source', 'reference', 'expires_at', 'created_at'],
@@ -86,6 +86,8 @@ beforeEach(() => {
       { id: 'c4', business_id: B, phone: '2348000000004' }, // no consent → need consent
       { id: 'c5', business_id: B, phone: '2348000000005' }, // granted but opted out → neither
       { id: 'c6', business_id: B, phone: '2348000000006' }, // opted out then resubscribed, granted → eligible
+      { id: 'c7', business_id: B, phone: '2348000000007' }, // opted out of SMS only, granted → eligible
+      { id: 'c8', business_id: B, phone: '2348000000008' }, // opted out of all channels, granted → neither
       { id: 'x1', business_id: 'other', phone: '2348000000009' },
     ],
     customer_consents: [
@@ -96,10 +98,14 @@ beforeEach(() => {
       { id: 'k4', business_id: B, phone: '+2348000000004', channel: 'sms', purpose: 'marketing', status: 'granted', expires_at: null, created_at: '2026-12-01T00:00:00Z' },
       { id: 'k5', business_id: B, phone: '+2348000000005', channel: 'whatsapp', purpose: 'marketing', status: 'granted', expires_at: future, created_at: '2026-12-01T00:00:00Z' },
       { id: 'k6', business_id: B, phone: '+2348000000006', channel: 'whatsapp', purpose: 'marketing', status: 'granted', expires_at: null, created_at: '2026-12-01T00:00:00Z' },
+      { id: 'k7', business_id: B, phone: '+2348000000007', channel: 'whatsapp', purpose: 'marketing', status: 'granted', expires_at: null, created_at: '2026-12-01T00:00:00Z' },
+      { id: 'k8', business_id: B, phone: '+2348000000008', channel: 'whatsapp', purpose: 'marketing', status: 'granted', expires_at: null, created_at: '2026-12-01T00:00:00Z' },
     ],
     messaging_opt_outs: [
-      { id: 'o5', business_id: B, phone: '+2348000000005', resubscribed_at: null },
-      { id: 'o6', business_id: B, phone: '+2348000000006', resubscribed_at: '2026-12-10T00:00:00Z' },
+      { id: 'o5', business_id: B, phone: '+2348000000005', channel: 'whatsapp', resubscribed_at: null },
+      { id: 'o6', business_id: B, phone: '+2348000000006', channel: 'whatsapp', resubscribed_at: '2026-12-10T00:00:00Z' },
+      { id: 'o7', business_id: B, phone: '+2348000000007', channel: 'sms', resubscribed_at: null },
+      { id: 'o8', business_id: B, phone: '+2348000000008', channel: 'all', resubscribed_at: null },
     ],
     growth_imports: [{ id: 'i1', business_id: B, filename: 'customers.csv', created_at: '2026-12-02T00:00:00Z' }],
     growth_campaigns: [{ id: 'g1', business_id: B, name: 'December promo', status: 'draft', credits_reserved: 30, credits_consumed: 10, created_at: '2026-12-03T00:00:00Z' }],
@@ -119,10 +125,15 @@ async function card(label: string) {
 describe('Growth overview (#1720)', () => {
   it('counts Eligible and Need Consent by the consent rule, and reads only columns that exist', async () => {
     render(<GrowthOverviewPage />);
-    expect(await card('Imported Contacts')).toBe('6');
-    expect(await card('WhatsApp Eligible')).toBe('2'); // c1, c6
-    expect(await card('Need Consent')).toBe('3'); // c2, c3, c4
+    expect(await card('Imported Contacts')).toBe('8');
+    expect(await card('WhatsApp Eligible')).toBe('3'); // c1, c6, c7 (an SMS-only opt-out does not block WhatsApp)
+    expect(await card('Need Consent')).toBe('3'); // c2, c3, c4 (c5 and c8 are opted out of WhatsApp)
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('Opted Out uses the same rule: resubscribed and SMS-only opt-outs are not counted', async () => {
+    render(<GrowthOverviewPage />);
+    expect(await card('Opted Out')).toBe('2'); // o5 (whatsapp), o8 (all); o6 resubscribed, o7 SMS only
   });
 
   it('credits are getBalance().available: unexpired remaining minus campaign reservations', async () => {

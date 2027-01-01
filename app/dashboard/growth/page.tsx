@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -45,6 +45,9 @@ export default function GrowthOverviewPage() {
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Only the latest load may write state, so a slow load for a previous business
+  // can't overwrite the current one.
+  const loadSeq = useRef(0);
 
   // Owner decision 2027-01-01 (#1720, option A):
   //   Eligible     = contacts whose latest WhatsApp-marketing consent is granted
@@ -52,11 +55,14 @@ export default function GrowthOverviewPage() {
   //   Need Consent = every other contact who is not opted out;
   //   Credits      = getBalance().available;
   //   Recent activity = the latest imports and campaigns.
-  // "Opted out" is an active messaging_opt_outs row (resubscribed_at IS NULL), as in
-  // eligibility-service. Phones are compared by digits: opt-outs and consents are
+  // "Opted out" is an active messaging_opt_outs row (resubscribed_at IS NULL) on the
+  // whatsapp or all channel, as in ruleOptOutState. Global rows (business_id NULL)
+  // are not readable by the shop owner (237 owners_read), so only this business's
+  // rows count here. Phones are compared by digits: opt-outs and consents are
   // stored with a leading +, imported contacts as imported.
   // Any failed read shows an error, never zeros.
   const loadData = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     const PAGE = 1000;
     const digits = (phone: unknown) => String(phone ?? '').replace(/\D/g, '');
@@ -77,11 +83,14 @@ export default function GrowthOverviewPage() {
           .from('growth_contacts')
           .select('*', { count: 'exact', head: true })
           .eq('business_id', business.id),
-        // Opted out (card unchanged)
+        // Opted out: the same rule as the Eligible count (ruleOptOutState):
+        // active (resubscribed_at IS NULL) on the whatsapp or all channel.
         supabase
           .from('messaging_opt_outs')
           .select('*', { count: 'exact', head: true })
-          .eq('business_id', business.id),
+          .eq('business_id', business.id)
+          .in('channel', ['whatsapp', 'all'])
+          .is('resubscribed_at', null),
         readAll<{ id: string; phone: string }>(() => supabase
           .from('growth_contacts')
           .select('id, phone')
@@ -100,6 +109,7 @@ export default function GrowthOverviewPage() {
           .from('messaging_opt_outs')
           .select('id, phone')
           .eq('business_id', business.id)
+          .in('channel', ['whatsapp', 'all'])
           .is('resubscribed_at', null)
           .order('id', { ascending: true })),
         supabase
@@ -119,6 +129,7 @@ export default function GrowthOverviewPage() {
       for (const res of [contactsRes, optOutRes, importsRes, campaignsRes]) {
         if (res.error) throw res.error;
       }
+      if (seq !== loadSeq.current) return;
 
       const now = Date.now();
       const latestConsent = new Map<string, { status: string | null; expires_at: string | null }>();
@@ -155,6 +166,7 @@ export default function GrowthOverviewPage() {
       ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 10));
       setLoadError(null);
     } catch {
+      if (seq !== loadSeq.current) return;
       setLoadError('Failed to load');
     }
     setLoading(false);
