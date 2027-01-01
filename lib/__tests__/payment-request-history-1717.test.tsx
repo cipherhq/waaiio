@@ -7,12 +7,15 @@
  * database client and dashboard context are stubbed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 
 const m = vi.hoisted(() => ({
   selects: [] as string[],
   rows: [] as unknown[],
   fail: false,
+  // Optional per-read plan for bookings reads: fail or not, and a delay in ms.
+  plan: [] as Array<{ fail: boolean; ms: number }>,
+  onUpdate: null as null | (() => void),
 }));
 
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
@@ -28,6 +31,12 @@ vi.mock('@/lib/supabase/client', () => ({
       for (const k of ['eq', 'order', 'limit']) q[k] = () => q;
       q.select = (c: string) => { cols = c; m.selects.push(`${table}: ${c}`); return q; };
       q.then = (resolve: (v: unknown) => void) => {
+        const step = table === 'bookings' ? m.plan.shift() : undefined;
+        if (step) {
+          const v = step.fail ? { data: null, error: { code: '500', message: 'down' } } : { data: m.rows, error: null };
+          setTimeout(() => resolve(v), step.ms);
+          return;
+        }
         if (m.fail) return resolve({ data: null, error: { code: '500', message: 'down' } });
         if (table === 'bookings' && /(^|[ ,])payments\(/.test(cols)) {
           return resolve({ data: null, error: { code: 'PGRST201', message: 'Could not embed because more than one relationship was found for bookings and payments' } });
@@ -36,7 +45,10 @@ vi.mock('@/lib/supabase/client', () => ({
       };
       return q;
     },
-    channel: () => { const c = { on: () => c, subscribe: () => c }; return c; },
+    channel: () => {
+      const c = { on: (_e: string, _f: unknown, cb: () => void) => { m.onUpdate = cb; return c; }, subscribe: () => c };
+      return c;
+    },
     removeChannel: () => undefined,
   }),
 }));
@@ -46,6 +58,8 @@ import PaymentRequestPage from '@/app/dashboard/payment-request/page';
 beforeEach(() => {
   m.selects = [];
   m.fail = false;
+  m.plan = [];
+  m.onUpdate = null;
   m.rows = [{
     id: 'bk-1', reference_code: 'PAY-1', guest_name: 'Ada', guest_phone: '2348000000001', total_amount: 2000,
     status: 'pending', notes: 'Hair', created_at: '2026-12-31T10:00:00Z', channel: 'whatsapp', payment_source: 'payment_request',
@@ -67,6 +81,25 @@ describe('Payment Requests history (#1717)', () => {
     render(<PaymentRequestPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('Failed to load payments');
     expect(screen.queryByText('No payment requests yet')).toBeNull();
+  });
+
+  it('a failed refresh keeps the loaded list on screen, with the error above it', async () => {
+    render(<PaymentRequestPage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    m.fail = true;
+    await act(async () => { m.onUpdate?.(); });
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to load payments');
+    expect(screen.getByText('Ada')).toBeTruthy();
+  });
+
+  it('an older failed load that finishes last does not override a newer successful one', async () => {
+    render(<PaymentRequestPage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    m.plan = [{ fail: true, ms: 40 }, { fail: false, ms: 0 }];
+    await act(async () => { m.onUpdate?.(); m.onUpdate?.(); });
+    await act(async () => { await new Promise(r => setTimeout(r, 80)); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Ada')).toBeTruthy();
   });
 
   it('no requests yet still shows the empty state', async () => {

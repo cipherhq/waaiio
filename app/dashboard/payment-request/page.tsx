@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
@@ -54,6 +54,9 @@ export default function PaymentRequestPage() {
   const [requests, setRequests] = useState<PaymentRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Realtime updates, sends and Try again can start overlapping loads; only the
+  // latest one may write state, so an older failure can't override a newer success.
+  const loadSeq = useRef(0);
 
   // Mode
   const [mode, setMode] = useState<RequestMode>('single');
@@ -75,6 +78,7 @@ export default function PaymentRequestPage() {
   const [bulkProgress, setBulkProgress] = useState('');
 
   const loadRequests = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const supabase = createClient();
     // Show only intentional one-time payment requests.
     // Excludes subscriptions, bookings, events, and unclassified records.
@@ -89,6 +93,7 @@ export default function PaymentRequestPage() {
       .eq('payment_source', 'payment_request')
       .order('created_at', { ascending: false })
       .limit(50);
+    if (seq !== loadSeq.current) return;
     if (error) {
       setLoadError('Failed to load payments');
     } else {
@@ -558,13 +563,13 @@ export default function PaymentRequestPage() {
 
       {/* Recent requests */}
       {loadError && <p role="alert" className="mt-8 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={loadRequests} className="underline">Try again</button></p>}
-      {loadError ? null : requests.length === 0 ? (
+      {requests.length === 0 ? (loadError ? null : (
         <EmptyState
           icon="💳"
           title="No payment requests yet"
           description="Request a payment from any customer — just enter their phone number or email and amount."
         />
-      ) : (
+      )) : (
         <div className="mt-8">
           <h3 className="text-sm font-semibold text-gray-900">Payment Requests</h3>
           <div className="mt-3 overflow-x-auto">
