@@ -51,6 +51,7 @@ export async function POST(request: NextRequest) {
     // request bounded.
     let wanted = 1;
     const EXTRA_CANDIDATES = 20;
+    const MAX_WAITING_READ = 1000;
 
     if (entryId) {
       // Notify a specific entry
@@ -66,14 +67,24 @@ export async function POST(request: NextRequest) {
       // Notify first N waiting entries
       const limit: number = count ?? 5;
       wanted = limit;
+      // Owner 2026-12-31, "Try them last": customers never tried-and-failed go first, oldest first;
+      // then those a send failed for, the longest-ago failure first. A failed send stamps updated_at
+      // (and the M020 trigger stamps it on every update; nothing else updates a waiting entry), so
+      // updated_at later than created_at marks a failure. PostgREST can't compare two columns, so the
+      // list is ordered here; sends stay bounded by limit + EXTRA_CANDIDATES.
       const { data } = await supabase
         .from('waitlist_entries')
-        .select('id, customer_phone, customer_name')
+        .select('id, customer_phone, customer_name, created_at, updated_at')
         .eq('business_id', businessId)
         .eq('status', 'waiting')
         .order('created_at', { ascending: true })
-        .limit(limit + EXTRA_CANDIDATES);
-      entries = data;
+        .limit(MAX_WAITING_READ);
+      const failedAt = (e: { created_at: string; updated_at: string | null }) =>
+        e.updated_at && Date.parse(e.updated_at) > Date.parse(e.created_at) ? Date.parse(e.updated_at) : null;
+      const fresh = (data || []).filter(e => failedAt(e) === null);
+      const failed = (data || []).filter(e => failedAt(e) !== null)
+        .sort((a, b) => (failedAt(a) as number) - (failedAt(b) as number));
+      entries = [...fresh, ...failed].slice(0, limit + EXTRA_CANDIDATES);
     }
 
     if (!entries || entries.length === 0) {
@@ -91,7 +102,7 @@ export async function POST(request: NextRequest) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const { error } = await supabase
           .from('waitlist_entries')
-          .update({ status: 'waiting', notified_at: null })
+          .update({ status: 'waiting', notified_at: null, updated_at: new Date().toISOString() })
           .eq('id', id)
           .eq('status', 'notified')
           .eq('notified_at', claimedAt);

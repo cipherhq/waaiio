@@ -170,3 +170,44 @@ describe('#1710 waitlist Notify: a put-back that fails', () => {
     expect(vi.mocked(logger.error).mock.calls.some(c => String(c[0]).includes('put back') && c.includes('w1'))).toBe(true);
   });
 });
+
+describe('#1710 Owner 2026-12-31 "Try them last": bulk Notify tries never-failed customers first', () => {
+  // created_at day n; a failed send stamped updated_at later than created_at.
+  const waiting = (n: number, failedAt?: string) => ({
+    id: `w${n}`, business_id: BIZ, customer_phone: `+2348000${String(n).padStart(5, '0')}`, customer_name: `C${n}`,
+    status: 'waiting', notified_at: null,
+    created_at: new Date(Date.UTC(2026, 10, n)).toISOString(),
+    updated_at: failedAt ?? new Date(Date.UTC(2026, 10, n)).toISOString(),
+  });
+  const seed = (rows: ReturnType<typeof waiting>[]) => { h.db = createMemoryDb({ businesses: [{ id: BIZ, name: 'Biz' }], waitlist_entries: rows }); };
+
+  it('25 customers who failed before sit at the front: the first never-failed customer behind them is told', async () => {
+    const rows = Array.from({ length: 25 }, (_, i) => waiting(i + 1, '2026-12-30T10:00:00.000Z'));
+    rows.push(waiting(26));
+    seed(rows);
+    const { body } = await notify({ count: 1 });
+    expect(body.notified_count).toBe(1);
+    expect(statuses().w26).toBe('notified');
+    expect(h.sent.map(s => s.to)).toEqual(['234800000026']);
+  });
+
+  it('never-failed go oldest first, then failed ones, the longest-ago failure first', async () => {
+    seed([waiting(1, '2026-12-30T12:00:00.000Z'), waiting(2, '2026-12-29T12:00:00.000Z'), waiting(3), waiting(4)]);
+    const { body } = await notify({ count: 4 });
+    expect(body.notified_count).toBe(4);
+    expect(h.sent.map(s => s.to)).toEqual(['234800000003', '234800000004', '234800000002', '234800000001']);
+  });
+
+  it('nobody is removed: a failed customer stays waiting, stamped, and is still tried after the others', async () => {
+    seed([waiting(1), waiting(2)]);
+    h.failTo.add('234800000001');
+    const before = Date.now();
+    await notify({ count: 1 });
+    const row = (h.db.tables.waitlist_entries as Array<{ id: string; status: string; updated_at: string }>).find(r => r.id === 'w1')!;
+    expect(row.status).toBe('waiting');
+    expect(new Date(row.updated_at).getTime()).toBeGreaterThanOrEqual(before);
+    h.sent.length = 0; h.failTo.clear();
+    await notify({ count: 1 });
+    expect(h.sent.map(s => s.to)).toEqual(['234800000001']);
+  });
+});
