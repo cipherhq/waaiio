@@ -489,7 +489,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_order_id uuid, p_booking_id uuid, p_customer_phone text, p_phone_key text, p_due_at timestamp with time zone",
-    "body_sha256": "68ce1ac5776804393dc400a05120ec09e85bdb764dcd269e4cf674632f8c73ab",
+    "body_sha256": "d98d8081a0573600cc99d3fd82889c15cf164436e69d08ead0e600a587e84298",
     "config": [
      "search_path=public, pg_temp"
     ],
@@ -503,7 +503,7 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "eda297526487d92832e14092629af5a9460036ea4263e68d14d6625e87e2b6f4",
+   "after_sha256": "54ba0f35e9d16e76a72dac7d2761ea2827c8d2aec175dc329a2862abde17623b",
    "identity": "function:public.svc_review_request_schedule(p_business_id uuid, p_order_id uuid, p_booking_id uuid, p_customer_phone text, p_phone_key text, p_due_at timestamp with time zone)",
    "operation": "add"
   },
@@ -710,7 +710,7 @@
   }
  ],
  "migration": "724_review_requests.sql",
- "migration_sha256": "813eee62a662c8ebdd56ab9f26f794a5648d68e30330ea7a24f073724282ee8a",
+ "migration_sha256": "a50bb035013539fec89e7dec0db64f7a1480893a5f12306fa53632acf6cb8c5a",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1

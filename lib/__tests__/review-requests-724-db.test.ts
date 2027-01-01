@@ -139,6 +139,21 @@ describe('M724 review requests (real PostgreSQL)', () => {
       .toMatchObject({ scheduled: false, reason: 'invalid_request' });
   });
 
+  it('F2: an order not yet Delivered, or a booking not Completed or checked out, is not scheduled', () => {
+    for (const st of ['pending', 'confirmed', 'ready', 'cancelled']) {
+      const o = psql(`INSERT INTO orders (business_id, user_id, status) VALUES ('${BIZ}', '${OWNER}', '${st}') RETURNING id;`);
+      expect(schedule({ orderId: o, phone: phone(10) })).toMatchObject({ scheduled: false, reason: 'not_completed' });
+    }
+    const bk = (st: string, checkedOut: boolean) => psql(`INSERT INTO bookings (business_id, user_id, reference_code, date, time, party_size, status, flow_type, checked_out_at)
+      VALUES ('${BIZ}', '${OWNER}', 'RV-${randomUUID().slice(0, 8)}', current_date, '10:00', 1, '${st}', 'scheduling', ${checkedOut ? 'now()' : 'NULL'}) RETURNING id;`);
+    for (const st of ['pending', 'confirmed', 'in_progress', 'no_show', 'cancelled']) {
+      expect(schedule({ bookingId: bk(st, false), phone: phone(10) })).toMatchObject({ scheduled: false, reason: 'not_completed' });
+    }
+    expect(schedule({ bookingId: bk('cancelled', true), phone: phone(10) })).toMatchObject({ scheduled: false, reason: 'not_completed' });
+    expect(schedule({ bookingId: bk('confirmed', true), phone: phone(11) })).toMatchObject({ scheduled: true }); // checked out
+    expect(psql(`SELECT count(*) FROM review_requests WHERE customer_phone='${phone(10)}';`)).toBe('0');
+  });
+
   it('F6: scheduling one order or booking twice, also in parallel, gives one request', async () => {
     const o = order();
     expect(schedule({ orderId: o, phone: phone(5) })).toMatchObject({ scheduled: true });
@@ -162,10 +177,21 @@ describe('M724 review requests (real PostgreSQL)', () => {
     try {
       await c1.query('BEGIN');
       const first = (await c1.query('SELECT public.svc_review_request_claim($1) AS r', [a.id])).rows[0].r;
-      const second = c2.query('SELECT public.svc_review_request_claim($1) AS r', [b.id]); // waits on the advisory lock
-      await new Promise(r => setTimeout(r, 300));
-      await c1.query('COMMIT');
       expect(first).toMatchObject({ claimed: true });
+      const c2pid = (await c2.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+      let settled = false;
+      const second = c2.query('SELECT public.svc_review_request_claim($1) AS r', [b.id]).then(r => { settled = true; return r; });
+      // Prove the second claim is blocked on the advisory lock the first transaction holds.
+      let waiting = false;
+      for (let i = 0; i < 100 && !waiting; i++) {
+        const w = await pool.query(`SELECT 1 FROM pg_locks WHERE pid = $1 AND locktype = 'advisory' AND NOT granted`, [c2pid]);
+        waiting = w.rowCount === 1;
+        if (!waiting) await new Promise(r => setTimeout(r, 50));
+      }
+      expect(waiting).toBe(true);
+      expect(settled).toBe(false);
+      expect(request(b.id)).toMatchObject({ status: 'scheduled' }); // nothing decided while blocked
+      await c1.query('COMMIT');
       expect((await second).rows[0].r).toMatchObject({ claimed: false, reason: 'asked_recently' });
     } finally {
       c1.release();

@@ -55,24 +55,30 @@ ALTER TABLE public.review_requests ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.review_requests FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.review_requests TO service_role;
 
--- §2. Creates the request for one completed order or booking. The source must belong to the
--- business. A second call for the same order or booking changes nothing (F6).
+-- §2. Creates the request for one completed order or booking (F2: an order marked Delivered, a
+-- booking marked Completed or checked out). The source must belong to the business. A second call
+-- for the same order or booking changes nothing (F6).
 CREATE OR REPLACE FUNCTION public.svc_review_request_schedule(
   p_business_id uuid, p_order_id uuid, p_booking_id uuid, p_customer_phone text, p_phone_key text, p_due_at timestamptz
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
-DECLARE v_owner uuid; v_key text := NULLIF(btrim(COALESCE(p_phone_key, '')), ''); v_id uuid;
+DECLARE v_owner uuid; v_done boolean; v_key text := NULLIF(btrim(COALESCE(p_phone_key, '')), ''); v_id uuid;
 BEGIN
   IF p_business_id IS NULL OR p_due_at IS NULL OR NULLIF(btrim(COALESCE(p_customer_phone, '')), '') IS NULL
      OR (p_order_id IS NULL) = (p_booking_id IS NULL) THEN
     RETURN jsonb_build_object('scheduled', false, 'reason', 'invalid_request');
   END IF;
   IF p_order_id IS NOT NULL THEN
-    SELECT business_id INTO v_owner FROM public.orders WHERE id = p_order_id;
+    SELECT business_id, status = 'delivered' INTO v_owner, v_done FROM public.orders WHERE id = p_order_id;
   ELSE
-    SELECT business_id INTO v_owner FROM public.bookings WHERE id = p_booking_id;
+    SELECT business_id, (status = 'completed' OR (checked_out_at IS NOT NULL AND status NOT IN ('cancelled', 'no_show')))
+      INTO v_owner, v_done FROM public.bookings WHERE id = p_booking_id;
   END IF;
   IF v_owner IS NULL OR v_owner IS DISTINCT FROM p_business_id THEN
     RETURN jsonb_build_object('scheduled', false, 'reason', 'cross_business_denied');
+  END IF;
+  -- F2 (Owner Q2 = A): only an order marked Delivered, or a booking marked Completed or checked out.
+  IF NOT COALESCE(v_done, false) THEN
+    RETURN jsonb_build_object('scheduled', false, 'reason', 'not_completed');
   END IF;
   INSERT INTO public.review_requests (business_id, order_id, booking_id, customer_phone, phone_key, due_at, status, reason, finished_at)
   VALUES (p_business_id, p_order_id, p_booking_id, btrim(p_customer_phone), v_key, p_due_at,
