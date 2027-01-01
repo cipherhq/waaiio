@@ -291,6 +291,7 @@ export async function POST(request: NextRequest) {
             logger.info(`[INVITE] Buttons failed for ${phone}, falling back to template:`, (btnErr as Error).message);
             const templateResult = await sendWithTemplate({
               sender: resolved.sender,
+              cloud: resolved.cloud,
               to: phone,
               templateName: 'waaiio_event_invite',
               templateParams: [eventDetails, inviteLink],
@@ -622,6 +623,7 @@ export async function PUT(request: NextRequest) {
           const eventDetails = `${rHostPrefix}${targetName}${dateStr ? ` on ${dateStr}` : ''}${targetVenue ? ` at ${targetVenue}` : ''}`;
           const templateResult = await sendWithTemplate({
             sender: resolved.sender,
+            cloud: resolved.cloud,
             to: invite.guest_phone,
             templateName: 'waaiio_event_invite',
             templateParams: [eventDetails, link],

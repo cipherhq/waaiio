@@ -7,6 +7,7 @@ import { generatePickupOtp, hashPickupToken } from '@/lib/promotions/crypto';
 import { customerPickupEnabled } from '@/lib/promotions/pickup-intent';
 import { buildShortMerchantLink } from '@/lib/url';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { normalizeMetaCategory } from '@/lib/bot/automation/sealed-rule-actions';
 import { stripPlus } from '@/lib/utils/phone';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 
@@ -161,6 +162,8 @@ export async function POST(request: NextRequest) {
     const phone = stripPlus(authoritativePhone);
     // noRetry: delivery-critical promo send — ambiguous outcomes must not produce duplicate provider POSTs
     const result = await resolved.sender.sendTemplate({
+      // #1710: the approved template's own Meta category (the send guard refuses a send without one).
+      messageCategory: v2Template.category ? normalizeMetaCategory(v2Template.category) ?? undefined : undefined,
       to: phone,
       templateName: 'promo_pickup_verification_v2',
       templateParams: [businessName, prizeName, otp, String(OTP_EXPIRY_MINUTES)],

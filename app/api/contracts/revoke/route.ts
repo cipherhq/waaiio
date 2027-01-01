@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { templateCategory } from '@/lib/channels/send-with-template';
 import { logger } from '@/lib/logger';
 
 export async function POST(request: NextRequest) {
@@ -71,9 +72,11 @@ export async function POST(request: NextRequest) {
         let sent = false;
         if (resolved) {
           // Try template first (revoke can be days after signing request)
-          if (resolved.sender.sendTemplate) {
+          // #1710: the template goes only with its Meta category (the send guard refuses one without it).
+          const category = resolved.sender.sendTemplate ? await templateCategory(resolved.cloud, 'document_signature_request') : null;
+          if (resolved.sender.sendTemplate && category) {
             try {
-              const r = await resolved.sender.sendTemplate({ to: phone, templateName: 'document_signature_request', templateParams: [biz.name || 'Business', contract.title || 'Document', 'This document has been voided.'] });
+              const r = await resolved.sender.sendTemplate({ messageCategory: category, to: phone, templateName: 'document_signature_request', templateParams: [biz.name || 'Business', contract.title || 'Document', 'This document has been voided.'] });
               sent = r.success !== false;
             } catch { /* template failed */ }
           }

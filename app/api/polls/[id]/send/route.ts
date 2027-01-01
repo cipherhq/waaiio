@@ -79,6 +79,7 @@ export async function POST(request: NextRequest, { params }: Params) {
 
       const result = await sendWithTemplate({
         sender: resolved.sender,
+        cloud: resolved.cloud,
         to: phone,
         templateName: pollSurveyOpeningTemplate(resolved.channel),
         templateParams: [biz.name, poll.question],
