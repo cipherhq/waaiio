@@ -7379,9 +7379,10 @@ export function fillFlowCopy(
 
 /**
  * Paragraphs of the certified code-default copy for one language that are
- * distinctly that language: exact texts only, never templates, and never a
- * paragraph that is also English copy (an English or merchant sentence could
- * equal it and must still be translated). Built once per language from FLOW_COPY
+ * that language's certified wording: exact texts only, never templates. A
+ * paragraph that is also English copy counts only when the certified copy keeps
+ * it word for word for every key that uses it in English (#1713); otherwise an
+ * English sentence equal to it must still be translated. Built once per language from FLOW_COPY
  * only — never from filled-in values, so no customer data is kept.
  */
 const phraseBookParagraphs = new Map<string, Set<string>>();
@@ -7393,19 +7394,29 @@ function splitParagraphs(text: string): string[] {
 function getPhraseBookParagraphs(lang: string): Set<string> {
   let exact = phraseBookParagraphs.get(lang);
   if (exact) return exact;
-  const english = new Set(Object.values(FLOW_COPY.en).flatMap(splitParagraphs));
+  const langCopy = FLOW_COPY[lang] ?? {};
+  // #1713: an English paragraph is also this language's certified wording when every
+  // key whose English copy has it keeps it word for word in this language (for
+  // example Pidgin "Our Services", "More Options →"). Those labels used to go to the
+  // AI and came back different on each send. A paragraph that any key translates
+  // differently stays English-only and still goes to the AI.
+  const englishOnly = new Set<string>();
+  for (const [key, enText] of Object.entries(FLOW_COPY.en)) {
+    const kept = new Set(splitParagraphs(langCopy[key] ?? ''));
+    for (const p of splitParagraphs(enText)) if (!kept.has(p)) englishOnly.add(p);
+  }
   exact = new Set(
-    Object.values(FLOW_COPY[lang] ?? {})
+    Object.values(langCopy)
       .flatMap(splitParagraphs)
-      .filter(p => !/\{\w+\}/.test(p) && !english.has(p)),
+      .filter(p => !/\{\w+\}/.test(p) && !englishOnly.has(p)),
   );
   phraseBookParagraphs.set(lang, exact);
   return exact;
 }
 
 /**
- * True when every paragraph of `text` is exactly certified, distinctly-`lang`
- * code-default copy, so it needs no AI translation. English and uncertified
+ * True when every paragraph of `text` is exactly certified `lang` code-default
+ * copy (see getPhraseBookParagraphs), so it needs no AI translation. English and uncertified
  * languages (whose copy falls back to English) always return false.
  */
 export function isPhraseBookText(lang: string | undefined, text: string): boolean {

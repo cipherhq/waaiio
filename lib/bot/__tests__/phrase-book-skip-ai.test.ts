@@ -44,13 +44,15 @@ describe('isPhraseBookText', () => {
     expect(isPhraseBookText('pcm', `${getFlowCopy('pcm', 'nav.cancel_retry')}\n\n${getFlowCopy('pcm', 'menu.what_to_do')}`)).toBe(true);
   });
 
-  it('never treats a filled-in template or English-identical copy as Pidgin', () => {
+  it('never treats a filled-in template as Pidgin; certified English-kept copy is Pidgin (#1713)', () => {
     // Templates are not matched at all (reviewers' P1: "Welcome to {businessName}! {emoji}"
     // would otherwise accept any "Welcome to X! ..." merchant greeting).
     expect(isPhraseBookText('pcm', fillFlowCopy('pcm', 'ordering.welcome', { businessName: 'Mama Put', emoji: '🍲' }))).toBe(false);
-    // Copy that is identical in English could equally be an English sentence.
+    // #1713: English-identical copy counts only when the certified Pidgin copy keeps it
+    // word for word for every key that uses it (menu.title does). The negative case is in
+    // pcm-phrasebook-english-kept-1713.test.ts.
     expect(COPY.pcm['menu.title']).toBe(COPY.en['menu.title']);
-    expect(isPhraseBookText('pcm', COPY.pcm['menu.title'])).toBe(false);
+    expect(isPhraseBookText('pcm', COPY.pcm['menu.title'])).toBe(true);
   });
 
   it.each([
