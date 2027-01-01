@@ -204,8 +204,7 @@ describe('moving into a step of another flow: only the waitlist reads its own ov
     expect(nextStepOverrideFlowType('scheduling', 'waitlist')).toBe('waitlist');
   });
 
-  // The flow editor lets a merchant skip or reword any step, money and consent steps included
-  // (donation amount/confirm/payment, invoice pay, points redeem), so those rows stay inactive here.
+  // Only the waitlist steps are switched on; the other flows' saved rows stay inactive here.
   it.each(['crowdfunding', 'invoice', 'loyalty', 'feedback', 'chat'])('%s steps keep the primary flow\'s rows, as before', (flow) => {
     expect(nextStepOverrideFlowType('payment', flow)).toBe('payment');
     expect(nextStepOverrideFlowType('scheduling', flow)).toBe('scheduling');

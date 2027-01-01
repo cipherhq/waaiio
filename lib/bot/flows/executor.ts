@@ -134,9 +134,7 @@ function promptLogText(msg: PromptMessage): string {
  * Which flow_type's overrides apply when the bot moves into a step. The flow editor saves a step's
  * override under the flow the step belongs to (step-manifest), so the waitlist steps, reached from
  * a booking, read the 'waitlist' rows. Every other step found in another flow keeps the primary
- * flow's rows, as before: the editor lets a merchant skip or reword any step, including money and
- * consent steps in crowdfunding, invoice and loyalty, so those saved rows stay inactive here until
- * the editor locks such steps.
+ * flow's rows, as before (those flows' saved rows are deliberately not switched on here).
  */
 export function nextStepOverrideFlowType(primaryFlowType: string, nextFlowType: string): string {
   return nextFlowType === 'waitlist' ? nextFlowType : primaryFlowType;

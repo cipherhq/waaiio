@@ -7,7 +7,7 @@
 - Collect Name (`waitlist_collect_name`): skip / require / custom prompt
 - Waitlist Confirmation (`waitlist_confirm`): skip / require / custom prompt
 
-Nothing else changes. Overrides saved on steps of the other separate flows (crowdfunding, invoice, loyalty, feedback, chat) stay inactive on this path. The editor lets a merchant skip or reword any step there, including money steps (donation amount, confirm and payment, invoice pay, points redeem), so they are not switched on.
+Nothing else changes. Overrides saved on steps of the other separate flows (crowdfunding, invoice, loyalty, feedback, chat) stay inactive on this path, as before.
 
 **Files:** `lib/bot/flows/executor.ts` (`nextStepOverrideFlowType`, used by the next-step override lookup), `lib/bot/flows/waitlist.flow.ts` (marker cleared in `waitlist_join` prompt and next; comment corrected), `lib/bot/flows/__tests__/waitlist-override-lookup.test.ts` (new).
 
