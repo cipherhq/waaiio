@@ -183,7 +183,7 @@ export async function PATCH(
             const phone = booking.guest_phone.startsWith('+')
               ? booking.guest_phone.slice(1)
               : booking.guest_phone;
-            await resolved.sender.sendText({ to: phone, text: customerMessage });
+            await resolved.sender.sendText({ messageCategory: 'service', to: phone, text: customerMessage });
           }
         } catch (err) {
           logger.error('[BOOKING-STATUS] No-show notification error:', err);
@@ -245,7 +245,7 @@ export async function PATCH(
             const phone = booking.guest_phone.startsWith('+')
               ? booking.guest_phone.slice(1)
               : booking.guest_phone;
-            await resolved.sender.sendText({ to: phone, text: customerMessage });
+            await resolved.sender.sendText({ messageCategory: 'service', to: phone, text: customerMessage });
           }
         } catch (err) {
           logger.error('[BOOKING-STATUS] Cancel notification error:', err);
@@ -278,7 +278,7 @@ export async function PATCH(
           const phone = booking.guest_phone.startsWith('+')
             ? booking.guest_phone.slice(1)
             : booking.guest_phone;
-          await resolved.sender.sendText({ to: phone, text: customerMessage });
+          await resolved.sender.sendText({ messageCategory: 'service', to: phone, text: customerMessage });
         }
       } catch (err) {
         logger.error('[BOOKING-STATUS] Notification error:', err);

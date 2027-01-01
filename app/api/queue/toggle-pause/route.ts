@@ -76,6 +76,7 @@ export async function POST(request: NextRequest) {
 
                 const l10n = await resolveProactiveLocalization(supabase, sub.customer_phone, businessId);
                 await resolved.sender.sendText({
+                  messageCategory: 'service',
                   to: phone,
                   text: fillFlowCopy(l10n.language, 'notification.queue_reopened', { businessName: bizName }),
                 });

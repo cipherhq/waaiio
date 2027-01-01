@@ -56,6 +56,7 @@ export async function POST(request: NextRequest) {
         : reservation.guest_phone;
 
       await resolved.sender.sendText({
+        messageCategory: 'service',
         to: toPhone,
         text: [
           `✅ *Check-In Confirmed*`,

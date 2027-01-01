@@ -53,7 +53,7 @@ async function sendWhatsAppMessage(
     // Fallback to text (within 24h only)
     if (!sent) {
       try {
-        const result = await resolved.sender.sendText({ to: cleanPhone, text: message });
+        const result = await resolved.sender.sendText({ messageCategory: 'service', billingPurpose: 'bill_sent', to: cleanPhone, text: message });
         sent = result.success !== false;
         if (sent && result.messageId) messageId = result.messageId;
       } catch (waErr) {

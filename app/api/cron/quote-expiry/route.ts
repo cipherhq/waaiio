@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
     try {
       const resolved = await resolver.resolveByBusinessId(quote.business_id);
       if (resolved) {
-        await resolved.sender.sendText({ to: quote.customer_phone, text: msg });
+        await resolved.sender.sendText({ messageCategory: 'service', to: quote.customer_phone, text: msg });
         expired++;
       }
     } catch (err) {

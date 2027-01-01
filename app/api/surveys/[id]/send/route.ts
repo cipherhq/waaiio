@@ -87,6 +87,31 @@ export async function POST(request: NextRequest, { params }: Params) {
         continue;
       }
 
+      // Send survey invitation — use template to open 24h window, then buttons
+      const questions = survey.questions as Array<{ id: string }>;
+      const { sendWithTemplate } = await import('@/lib/channels/send-with-template');
+      const { pollSurveyOpeningTemplate } = await import('@/lib/channels/poll-survey-opening-template');
+
+      const result = await sendWithTemplate({
+        sender: resolved.sender,
+        to: phone,
+        templateName: pollSurveyOpeningTemplate(resolved.channel),
+        templateParams: [biz.name, survey.title],
+        followUpFn: async (s, p) => {
+          await s.sendButtons({
+            messageCategory: 'service',
+            to: p,
+            body: `*${survey.title}*${survey.description ? '\n' + survey.description : ''}\n\n${questions.length} quick question${questions.length === 1 ? '' : 's'}. Ready?`,
+            buttons: [
+              { id: 'survey_start', title: 'Start' },
+              { id: 'survey_skip', title: 'Not now' },
+            ],
+          });
+        },
+      });
+      if (!result.sent) { failed++; continue; }
+
+      // #1718: open the chat only once the send went out; a failed send leaves the customer's chat as it was.
       // Create/update bot session for this customer with survey data
       const { data: existingSession } = await service
         .from('bot_sessions')
@@ -118,30 +143,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           is_active: true,
         });
       }
-
-      // Send survey invitation — use template to open 24h window, then buttons
-      const questions = survey.questions as Array<{ id: string }>;
-      const { sendWithTemplate } = await import('@/lib/channels/send-with-template');
-      const { pollSurveyOpeningTemplate } = await import('@/lib/channels/poll-survey-opening-template');
-
-      const result = await sendWithTemplate({
-        sender: resolved.sender,
-        to: phone,
-        templateName: pollSurveyOpeningTemplate(resolved.channel),
-        templateParams: [biz.name, survey.title],
-        followUpFn: async (s, p) => {
-          await s.sendButtons({
-            to: p,
-            body: `*${survey.title}*${survey.description ? '\n' + survey.description : ''}\n\n${questions.length} quick question${questions.length === 1 ? '' : 's'}. Ready?`,
-            buttons: [
-              { id: 'survey_start', title: 'Start' },
-              { id: 'survey_skip', title: 'Not now' },
-            ],
-          });
-        },
-      });
-      if (result.sent) sent++;
-      else failed++;
+      sent++;
     } catch (err) {
       logger.error(`[SURVEY-SEND] Failed to send to ${phone}:`, (err as Error).message);
       failed++;

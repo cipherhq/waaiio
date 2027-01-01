@@ -142,6 +142,7 @@ export async function GET(request: NextRequest) {
           : null;
 
         const result = await sendOrEmail({
+          messageCategory: 'service', billingPurpose: 'bill_sent',
           supabase,
           sender: resolved.sender,
           to: phone,
@@ -260,6 +261,7 @@ export async function GET(request: NextRequest) {
           : null;
 
         const result = await sendOrEmail({
+          messageCategory: 'service', billingPurpose: 'bill_sent',
           supabase,
           sender: resolved.sender,
           to: phone,

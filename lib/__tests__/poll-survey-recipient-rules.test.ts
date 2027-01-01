@@ -274,3 +274,50 @@ describe.each(routes)('POST $path (opening template)', ({ name, handler, record,
     expect(m.sendWithTemplate).toHaveBeenCalledTimes(2);
   });
 });
+
+// #1710 / #1718: the chat moves to the poll or survey only once the send went out, and the
+// buttons go as service replies (the send guard refuses a shop's message with no category).
+describe.each(routes)('POST $path (send first, then the chat)', ({ handler, record, path, id }) => {
+  const ctx = () => ({ params: Promise.resolve({ id }) });
+
+  it('a send that did not go out leaves the customer\'s chat as it was', async () => {
+    m.sendWithTemplate.mockResolvedValueOnce({ sent: false });
+    setupUserClient(record, BIZ);
+    const res = await handler(post(path, { phones: [PERMITTED] }), ctx());
+    expect(await res.json()).toEqual({ sent: 0, failed: 1, skipped_no_permission: 0, total: 1 });
+    expect(m.sessionWrites).toEqual([]);
+  });
+
+  it('a send that threw leaves the customer\'s chat as it was', async () => {
+    m.sendWithTemplate.mockRejectedValueOnce(new Error('Financial authorization denied: missing_message_category'));
+    setupUserClient(record, BIZ);
+    const res = await handler(post(path, { phones: [PERMITTED] }), ctx());
+    expect(await res.json()).toEqual({ sent: 0, failed: 1, skipped_no_permission: 0, total: 1 });
+    expect(m.sessionWrites).toEqual([]);
+  });
+
+  it('opens the chat only after the send went out', async () => {
+    let writesAtSend = -1;
+    m.sendWithTemplate.mockImplementationOnce(async () => { writesAtSend = m.sessionWrites.length; return { sent: true }; });
+    setupUserClient(record, BIZ);
+    await handler(post(path, { phones: [PERMITTED] }), ctx());
+    expect(writesAtSend).toBe(0);
+    expect(m.sessionWrites).toEqual([{ op: 'insert', phone: PERMITTED }]);
+  });
+
+  it('sends the buttons as a service reply', async () => {
+    setupUserClient(record, BIZ);
+    await handler(post(path, { phones: [PERMITTED] }), ctx());
+    const sender = { sendButtons: vi.fn(), sendList: vi.fn() };
+    await m.sendWithTemplate.mock.calls[0][0].followUpFn(sender, PERMITTED);
+    expect(sender.sendButtons.mock.calls[0][0]).toMatchObject({ to: PERMITTED, messageCategory: 'service' });
+  });
+});
+
+it('#1710: a poll with more than three options sends its list as a service reply', async () => {
+  setupUserClient({ ...POLL, options: ['A', 'B', 'C', 'D'] }, BIZ);
+  await pollSend(post('/api/polls/poll-1/send', { phones: [PERMITTED] }), { params: Promise.resolve({ id: 'poll-1' }) });
+  const sender = { sendButtons: vi.fn(), sendList: vi.fn() };
+  await m.sendWithTemplate.mock.calls[0][0].followUpFn(sender, PERMITTED);
+  expect(sender.sendList.mock.calls[0][0]).toMatchObject({ to: PERMITTED, messageCategory: 'service' });
+});

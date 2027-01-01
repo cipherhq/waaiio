@@ -140,6 +140,7 @@ export async function POST(request: NextRequest) {
         const name = nextEntry.customer_name || 'there';
         const l10n = await resolveProactiveLocalization(supabase, nextEntry.customer_phone, businessId);
         await resolved.sender.sendText({
+          messageCategory: 'service',
           to: phone,
           text: fillFlowCopy(l10n.language, 'notification.queue_your_turn', { name, businessName: bizName }),
         });
