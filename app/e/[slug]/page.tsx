@@ -1,4 +1,6 @@
 import { createClient } from '@/lib/supabase/server';
+import { createServiceClient } from '@/lib/supabase/service';
+import { lookupBusinessWhiteLabel } from '@/lib/whitelabel-lookup';
 import type { Metadata } from 'next';
 import EventPurchaseForm from './EventPurchaseForm';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
@@ -132,6 +134,7 @@ export default async function EventPage(
 
   const business = event.businesses;
   const available = event.total_tickets - event.tickets_sold;
+  const whiteLabel = await lookupBusinessWhiteLabel(createServiceClient, { businessId: business.id });
 
   const ticketTypes = (event.event_ticket_types || [])
     .filter((tt) => tt.is_active)
@@ -194,6 +197,7 @@ export default async function EventPage(
         logo_url: business.logo_url,
         country_code: business.country_code,
         payment_gateway: business.payment_gateway,
+        whiteLabel,
       }}
     />
     </>

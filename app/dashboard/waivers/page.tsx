@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { StyledQRCode } from '@/components/ui/StyledQRCode';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { createClient } from '@/lib/supabase/client';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { PageHelp } from '@/components/dashboard/PageHelp';
@@ -1043,9 +1044,11 @@ export default function WaiversPage() {
               </div>
             </div>
 
-            <p className="mt-3 text-center text-[10px] font-medium tracking-wider text-gray-300 dark:text-gray-600">
-              Powered by Waaiio
-            </p>
+            {!isBusinessWhiteLabel(business.subscription_tier, business.is_whitelabel) && (
+              <p className="mt-3 text-center text-[10px] font-medium tracking-wider text-gray-300 dark:text-gray-600">
+                Powered by Waaiio
+              </p>
+            )}
 
             <p className="mt-2 break-all text-center font-mono text-xs text-gray-400">
               {appUrl}/w/{qrModal.token}
@@ -1098,7 +1101,9 @@ export default function WaiversPage() {
                   // Footer
                   ctx2d.fillStyle = '#999999';
                   ctx2d.font = '16px system-ui, -apple-system, sans-serif';
-                  ctx2d.fillText('Powered by waaiio.com', totalW / 2, pad + headerH + subH + qrSize + 40);
+                  if (!isBusinessWhiteLabel(business.subscription_tier, business.is_whitelabel)) {
+                    ctx2d.fillText('Powered by waaiio.com', totalW / 2, pad + headerH + subH + qrSize + 40);
+                  }
 
                   const url = c.toDataURL('image/png');
                   const a = document.createElement('a');

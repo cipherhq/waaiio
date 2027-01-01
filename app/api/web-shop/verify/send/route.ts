@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
+import { lookupBusinessWhiteLabel } from '@/lib/whitelabel-lookup';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { loadWebCheckoutBusiness } from '@/lib/shop/web-checkout-gate';
 import { WEB_CODE_TTL_MS, newWebCode, normaliseEmail, normalisePhone, webCodeHash } from '@/lib/shop/web-checkout-code';
@@ -79,7 +80,8 @@ export async function POST(request: NextRequest) {
     }
 
     if (email && emailCode) {
-      await sendEmailCode(email, emailCode).catch(err => {
+      const whiteLabel = await lookupBusinessWhiteLabel(supabase, { businessId });
+      await sendEmailCode(email, emailCode, whiteLabel).catch(err => {
         logger.withContext({ op: 'web-verify.email', ...safeLogErrorContext(err) }).warn('[WEB-SHOP] Email code not sent');
       });
     }
@@ -91,7 +93,8 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function sendEmailCode(email: string, code: string): Promise<void> {
+/** White-label shops never show "Powered by Waaiio" (Owner 2027-01-01). */
+async function sendEmailCode(email: string, code: string, whiteLabel: boolean): Promise<void> {
   const { sendEmail } = await import('@/lib/email/client');
   const { wrap } = await import('@/lib/email/layout');
   await sendEmail({
@@ -105,8 +108,8 @@ async function sendEmailCode(email: string, code: string): Promise<void> {
             <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #6C2BD9;">${code}</span>
           </div>
           <p style="color: #999; font-size: 12px;">This code expires in 5 minutes. If you didn't request this, ignore this email.</p>
-          <p style="color: #ccc; font-size: 11px; margin-top: 24px;">Powered by Waaiio</p>
+          ${whiteLabel ? '' : '<p style="color: #ccc; font-size: 11px; margin-top: 24px;">Powered by Waaiio</p>'}
         </div>
-      `, { shopEmail: true }),
+      `, { shopEmail: true, whitelabel: whiteLabel }),
   });
 }

@@ -8,6 +8,8 @@ interface IntakeData {
   status: 'pending' | 'submitted' | 'expired' | 'unavailable';
   business_name: string;
   business_logo: string | null;
+  /** White-label shops never show "Powered by Waaiio" (Owner 2027-01-01). */
+  whitelabel?: boolean;
   service_name: string | null;
   booking_date: string | null;
   booking_time: string | null;
@@ -21,14 +23,14 @@ type View = 'loading' | 'ready' | 'submitting' | 'done' | 'message';
 
 const INPUT = 'w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-violet-500 focus:ring-1 focus:ring-violet-500';
 
-function Message({ title, text, inline }: { title: string; text: string; inline?: boolean }) {
+function Message({ title, text, inline, whiteLabel }: { title: string; text: string; inline?: boolean; whiteLabel?: boolean }) {
   return (
     // ph-no-capture: analytics must never record anything on an intake page.
     <div className={`ph-no-capture flex items-center justify-center p-6 ${inline ? '' : 'min-h-screen bg-gray-50'}`} data-testid="intake-page">
       <div className="max-w-sm text-center">
         <h1 className="text-xl font-bold text-gray-900">{title}</h1>
         <p className="mt-2 text-sm text-gray-500">{text}</p>
-        <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
+        {!whiteLabel && <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>}
       </div>
     </div>
   );
@@ -120,11 +122,12 @@ export function IntakeFormView({ token, onDone }: { token: string; onDone?: () =
       </div>
     );
   }
-  if (view === 'message') return <Message title={message.title} text={message.text} inline={!!onDone} />;
+  if (view === 'message') return <Message title={message.title} text={message.text} inline={!!onDone} whiteLabel={data?.whitelabel} />;
   if (view === 'done') {
     if (onDone) return null;
     return (
       <Message
+        whiteLabel={data?.whitelabel}
         title="Thank you"
         text={`Your answers have been sent${data?.business_name ? ` to ${data.business_name}` : ''}. ${data?.from_web ? 'You can close this page now.' : 'You can go back to WhatsApp now.'}`}
       />
@@ -228,7 +231,7 @@ export function IntakeFormView({ token, onDone }: { token: string; onDone?: () =
             className="w-full rounded-xl bg-violet-600 px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-violet-700 disabled:opacity-50">
             {view === 'submitting' ? 'Sending...' : 'Send my answers'}
           </button>
-          <p className="text-center text-xs text-gray-400">Powered by Waaiio</p>
+          {!data.whitelabel && <p className="text-center text-xs text-gray-400">Powered by Waaiio</p>}
         </form>
       </div>
     </div>

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { queryBusinessesPublic } from '@/lib/supabase/safe-view-query';
 import { createServiceClient } from '@/lib/supabase/service';
+import { lookupBusinessWhiteLabel } from '@/lib/whitelabel-lookup';
 import { publicPreBookingQuestions, type PublicPreBookingQuestion } from '@/lib/bookings/pre-booking-answers';
 import BookingForm from './BookingForm';
 import { serializeJsonLd } from '@/lib/utils/json-ld';
@@ -137,7 +138,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
     );
   }
 
-  const [{ data: services }, { data: appointments }, preBookingQuestions, showShopLink] = await Promise.all([
+  const [{ data: services }, { data: appointments }, preBookingQuestions, showShopLink, whiteLabel] = await Promise.all([
     supabase
       .from('services')
       .select(
@@ -150,6 +151,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
     supabase.rpc('get_active_appointments_public', { p_business_id: business.id }),
     loadPublicPreBookingQuestions(business.id),
     hasShopPage(business),
+    lookupBusinessWhiteLabel(createServiceClient, { businessId: business.id }),
   ]);
 
   const serializedServices = (services || []).map((s) => ({
@@ -222,6 +224,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
           { open?: string; close?: string; closed?: boolean }
         > | null,
         country_code: business.country_code,
+        whiteLabel,
       }}
       services={allBookableItems}
       preBookingQuestions={preBookingQuestions}

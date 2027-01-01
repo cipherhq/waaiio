@@ -19,6 +19,8 @@ interface OrderView extends Omit<WebOrderSummary, 'businessPhone'> {
   managedPayment?: ManagedStatus;
   bankInstructions?: ManagedReceipt;
   late?: { state: 'late' | 'payment_review' | 'settled'; heading: string; body: string };
+  /** White-label shops never show "Powered by Waaiio" (Owner 2027-01-01). */
+  whitelabel?: boolean;
 }
 
 interface Refill { businessId: string; slug: string; webEligible: boolean; items: WebCartItem[]; unavailable: string[] }
@@ -294,9 +296,11 @@ export default function WebOrderPage() {
           {order.paidAt && `Paid ${new Date(order.paidAt).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })} · `}
           Placed {new Date(order.createdAt).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })}
         </p>
-        <p className="mt-2 text-center text-xs text-gray-600 dark:text-gray-300">
-          Powered by Waaiio.com
-        </p>
+        {!order.whitelabel && (
+          <p className="mt-2 text-center text-xs text-gray-600 dark:text-gray-300">
+            Powered by Waaiio.com
+          </p>
+        )}
       </main>
     </div>
   );

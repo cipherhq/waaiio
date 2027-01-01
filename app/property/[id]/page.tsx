@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { createServiceClient } from '@/lib/supabase/service';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
 import { notFound } from 'next/navigation';
 import { webBookingDisabled } from '@/lib/bookings/web-booking-gate';
@@ -31,6 +32,8 @@ interface PropertyBusiness {
   messaging_suspended?: boolean | null;
   metadata?: unknown;
   bot_code?: string | null;
+  subscription_tier?: string | null;
+  is_whitelabel?: boolean | null;
 }
 
 /** A reachable business: active and not messaging-suspended. Others get notFound() (no name/logo leak). */
@@ -55,7 +58,7 @@ async function getProperty(id: string) {
       is_active, business_id,
       businesses:business_id (
         id, name, slug, logo_url, country_code, phone, whatsapp_number, assigned_channel_id, whatsapp_channel_id,
-        status, messaging_suspended, bot_code, metadata
+        status, messaging_suspended, bot_code, metadata, subscription_tier, is_whitelabel
       )
     `)
     .eq('id', id)
@@ -408,7 +411,8 @@ export default async function PublicPropertyPage({ params }: PageProps) {
         </div>
       </main>
 
-      {/* Footer */}
+      {/* Footer (white-label shops show none: Owner 2027-01-01) */}
+      {!isBusinessWhiteLabel(biz.subscription_tier, biz.is_whitelabel) && (
       <footer className="mt-16 border-t border-gray-200 bg-white py-6">
         <div className="mx-auto max-w-5xl px-4 text-center">
           <p className="text-xs text-gray-400">
@@ -419,6 +423,7 @@ export default async function PublicPropertyPage({ params }: PageProps) {
           </p>
         </div>
       </footer>
+      )}
     </div>
   );
 }

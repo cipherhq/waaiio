@@ -8,7 +8,7 @@ import React from 'react';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const captured = vi.hoisted(() => ({ props: null as any, serviceSelect: '', bizSelect: '' as string, bizResult: null as any }));
+const captured = vi.hoisted(() => ({ props: null as any, serviceSelect: '', bizSelect: '' as string, bizSelects: [] as string[], bizResult: null as any }));
 
 vi.mock('../BookingForm', () => ({ default: (props: unknown) => { captured.props = props; return null; } }));
 vi.mock('@/lib/supabase/safe-view-query', () => ({
@@ -37,7 +37,12 @@ vi.mock('@/lib/supabase/service', () => ({
   createServiceClient: () => ({
     from: () => {
       const c: any = {
-        select: (cols: string) => { captured.bizSelect = cols; return c; },
+        select: (cols: string) => {
+          captured.bizSelects.push(cols);
+          // The white-label read (Owner 2027-01-01) is its own select; the questions read is checked alone.
+          if (cols !== 'subscription_tier, is_whitelabel') captured.bizSelect = cols;
+          return c;
+        },
         eq: () => c,
         maybeSingle: async () => captured.bizResult,
       };
@@ -48,7 +53,7 @@ vi.mock('@/lib/supabase/service', () => ({
 
 import PublicBookingPage from '../page';
 
-beforeEach(() => { captured.props = null; captured.bizSelect = ''; captured.serviceSelect = ''; });
+beforeEach(() => { captured.props = null; captured.bizSelect = ''; captured.bizSelects = []; captured.serviceSelect = ''; });
 afterEach(cleanup);
 
 async function renderPage() {
@@ -65,6 +70,8 @@ describe('#1180 S11: questions reach the form with the public fields only', () =
     ] }, error: null };
     const props = await renderPage();
     expect(captured.bizSelect).toBe('pre_booking_questions:metadata->pre_booking_questions');
+    // The white-label read (Owner 2027-01-01) asks for the switch and the plan only.
+    expect(captured.bizSelects).toContain('subscription_tier, is_whitelabel');
     expect(props.preBookingQuestions).toEqual([
       { id: 'q1', question: 'Any injuries?', required: true, applies_to: null },
       { id: 'q2', question: 'Pressure?', required: false, applies_to: ['scheduling'] },

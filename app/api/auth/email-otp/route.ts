@@ -8,6 +8,9 @@ import { safeLogErrorContext } from '@/lib/errors';
 import { generateOtpChallenge, verifyOtpChallenge } from '@/lib/otp-challenge';
 import { webCheckoutBlocked, customerBlockedResponse } from '@/lib/customer-block';
 import { createServiceClient } from '@/lib/supabase/service';
+import { lookupBusinessWhiteLabel } from '@/lib/whitelabel-lookup';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -19,7 +22,7 @@ export async function POST(request: NextRequest) {
 
 async function handleSend(request: NextRequest) {
   try {
-    const { email } = await request.json();
+    const { email, businessId } = await request.json();
 
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: 'Valid email address required' }, { status: 400 });
@@ -48,6 +51,12 @@ async function handleSend(request: NextRequest) {
     // Generate challenge — hashed storage, atomic consume, failed-attempt tracking
     const { code, challengeId } = await generateOtpChallenge('email', emailLower);
 
+    // White-label shops never show "Powered by Waaiio" (Owner 2027-01-01). The shop is looked up
+    // on the server; an unknown or missing id keeps today's footer.
+    const whiteLabel = typeof businessId === 'string' && UUID_RE.test(businessId)
+      ? await lookupBusinessWhiteLabel(createServiceClient(), { businessId })
+      : false;
+
     // Send email
     await sendEmail({
       to: emailLower,
@@ -62,9 +71,9 @@ async function handleSend(request: NextRequest) {
             <span style="font-size: 32px; font-weight: bold; letter-spacing: 8px; color: #6C2BD9;">${code}</span>
           </div>
           <p style="color: #999; font-size: 12px;">This code expires in 5 minutes. If you didn't request this, ignore this email.</p>
-          <p style="color: #ccc; font-size: 11px; margin-top: 24px;">Powered by Waaiio</p>
+          ${whiteLabel ? '' : '<p style="color: #ccc; font-size: 11px; margin-top: 24px;">Powered by Waaiio</p>'}
         </div>
-      `, { shopEmail: true }),
+      `, { shopEmail: true, whitelabel: whiteLabel }),
     });
 
     return NextResponse.json({ success: true, challengeId });

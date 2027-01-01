@@ -25,6 +25,8 @@ interface FormData {
   return_link?: string | null;
   business_logo: string | null;
   marketing_opt_in?: boolean;
+  /** White-label shops never show "Powered by Waaiio" (Owner 2027-01-01). */
+  whitelabel?: boolean;
 }
 
 type PageState = 'loading' | 'ready' | 'submitting' | 'submitted' | 'error';
@@ -231,7 +233,7 @@ export default function PublicFormPage() {
           <h1 className="mt-4 text-xl font-bold text-gray-900">Thank You!</h1>
           <p className="mt-2 text-sm text-gray-500">Your response has been submitted successfully.</p>
           <ReturnToShop link={form?.return_link} />
-          <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
+          {!form?.whitelabel && <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>}
         </div>
       </div>
     );
@@ -394,7 +396,7 @@ export default function PublicFormPage() {
             {state === 'submitting' ? 'Submitting...' : 'Submit'}
           </button>
 
-          <p className="text-center text-xs text-gray-400">Powered by Waaiio</p>
+          {!form.whitelabel && <p className="text-center text-xs text-gray-400">Powered by Waaiio</p>}
         </form>
       </div>
     </div>

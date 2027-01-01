@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { createServiceClient } from '@/lib/supabase/service';
 
 /** Country codes whose canonical gateway requires a valid payer phone. */
@@ -26,7 +27,7 @@ export async function GET(
   const { data, error } = await supabase
     .from('payment_links')
     .select(
-      'id, title, amount, currency, description, is_active, business_id, uses_count, expires_at, max_uses, businesses!inner(name, logo_url, country_code, payment_gateway)',
+      'id, title, amount, currency, description, is_active, business_id, uses_count, expires_at, max_uses, businesses!inner(name, logo_url, country_code, payment_gateway, subscription_tier, is_whitelabel)',
     )
     .eq('token', token)
     .eq('is_active', true)
@@ -54,6 +55,8 @@ export async function GET(
     logo_url: string | null;
     country_code: string;
     payment_gateway: string;
+    subscription_tier?: string | null;
+    is_whitelabel?: boolean | null;
   };
 
   return NextResponse.json({
@@ -66,5 +69,6 @@ export async function GET(
     logo_url: biz.logo_url,
     country_code: biz.country_code,
     requires_phone: PHONE_REQUIRED_COUNTRIES.has(biz.country_code),
+    whitelabel: isBusinessWhiteLabel(biz.subscription_tier, biz.is_whitelabel),
   });
 }

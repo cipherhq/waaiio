@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { createHash } from 'node:crypto';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
     const { intake, form } = found;
 
     const [{ data: biz }, { data: service }, booking] = await Promise.all([
-      db.from('businesses').select('name, logo_url').eq('id', intake.business_id).maybeSingle(),
+      db.from('businesses').select('name, logo_url, subscription_tier, is_whitelabel').eq('id', intake.business_id).maybeSingle(),
       db.from('services').select('name').eq('id', intake.service_id).eq('business_id', intake.business_id).maybeSingle(),
       intake.booking_id
         ? db.from('bookings').select('date, time, metadata').eq('id', intake.booking_id).eq('business_id', intake.business_id).maybeSingle()
@@ -68,6 +69,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
     const base = {
       business_name: biz?.name || '',
       business_logo: biz?.logo_url || null,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
       service_name: service?.name || null,
       booking_date: booking.data?.date || null,
       booking_time: booking.data?.time || null,

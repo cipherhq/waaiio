@@ -22,6 +22,8 @@ interface BusinessInfo {
   address: string | null;
   operating_hours: Record<string, { open?: string; close?: string; closed?: boolean }> | null;
   country_code: string;
+  /** White-label shops never show Waaiio branding (Owner 2027-01-01). */
+  whiteLabel?: boolean;
 }
 
 interface ServiceInfo {
@@ -254,7 +256,7 @@ export default function BookingForm({ business, services, preBookingQuestions = 
     try {
       const res = await fetch('/api/auth/email-otp', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: guestEmail.trim() }),
+        body: JSON.stringify({ email: guestEmail.trim(), businessId: business.id }),
       });
       const d = await res.json();
       if (!res.ok) { setOtpError(d.error || 'Failed to send code'); }
@@ -460,7 +462,7 @@ export default function BookingForm({ business, services, preBookingQuestions = 
               Book another service
             </button>
           </div>
-          <PoweredByWaaiio />
+          {!business.whiteLabel && <PoweredByWaaiio />}
         </div>
       </div>
     );
@@ -832,7 +834,7 @@ export default function BookingForm({ business, services, preBookingQuestions = 
           </div>
         )}
 
-        <PoweredByWaaiio />
+        {!business.whiteLabel && <PoweredByWaaiio />}
       </div>
     </div>
   );
