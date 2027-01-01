@@ -47,8 +47,9 @@ BEGIN
     RAISE EXCEPTION 'M722 verification FAILED: owner is not the migrating role';
   END IF;
   -- Exact ACL: the owner and service_role hold EXECUTE, nobody else (no PUBLIC, anon or authenticated).
-  SELECT array_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type ORDER BY 1)
-    INTO acl FROM aclexplode(d.proacl) a;
+  SELECT array_agg(e ORDER BY e) INTO acl
+    FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type AS e
+          FROM aclexplode(d.proacl) a) x;
   IF d.proacl IS NULL OR acl IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(ARRAY[d.proowner::regrole::text || ':EXECUTE', 'service_role:EXECUTE']) x) THEN
     RAISE EXCEPTION 'M722 verification FAILED: EXECUTE must be the owner and service_role only, got %', acl;
   END IF;

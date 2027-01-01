@@ -135,19 +135,6 @@ export async function POST(request: NextRequest) {
       .select('id');
     counts.bookings = bookingData?.length ?? 0;
 
-    // 3. Scan to Pay payments (#1764, Owner 2027-01-01 "Clear on request"): remove only the
-    // customer's name, phone and email from this shop's Scan to Pay payment metadata (M722).
-    // Amounts, references, status and fee records stay. Safe to run again.
-    const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
-      p_business_id: businessId,
-      p_phone: barePhone,
-    });
-    if (s2pError) {
-      logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
-      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-    }
-    counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
-
     // 4. Clean chat_conversations — delete messages, anonymize name
     const { data: convData } = await service
       .from('chat_conversations')
@@ -190,6 +177,20 @@ export async function POST(request: NextRequest) {
       .eq('customer_phone', customerPhone.replace(/\D/g, ''))
       .select('business_id');
     counts.bot_visit_starts = visitStartData?.length ?? 0;
+
+    // 7. Scan to Pay payments (#1764, Owner 2027-01-01 "Clear on request"): remove only the
+    // customer's name, phone and email from this shop's Scan to Pay payment metadata (M722).
+    // Amounts, references, status and fee records stay. Last before the audit, so a failure here
+    // leaves every other step done and a retry (safe: every step can run again) finishes it.
+    const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
+      p_business_id: businessId,
+      p_phone: barePhone,
+    });
+    if (s2pError) {
+      logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+    counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
 
     // Audit log
     await logAudit(service, {

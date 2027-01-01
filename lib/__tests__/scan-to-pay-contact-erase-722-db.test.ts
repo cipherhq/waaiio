@@ -141,8 +141,8 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
       expect(await as(role, ERASE, [s, '2348031110005'])).toMatchObject({ ok: false, code: '42501' });
     }
     const [d] = await q(`SELECT prosecdef, proconfig, proowner::regrole::text AS owner,
-        (SELECT array_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type ORDER BY 1)
-           FROM aclexplode(proacl) a) AS acl
+        (SELECT array_agg(e ORDER BY e) FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
+           || ':' || a.privilege_type AS e FROM aclexplode(proacl) a) x) AS acl
       FROM pg_proc WHERE oid = 'public.svc_erase_scan_to_pay_contacts(uuid,text)'::regprocedure`);
     expect(d).toEqual({ prosecdef: false, proconfig: ['search_path=""'], owner: d.owner, acl: [`${d.owner}:EXECUTE`, 'service_role:EXECUTE'].sort() });
     expect((await q(`SELECT current_user AS u`))[0].u).toBe(d.owner);

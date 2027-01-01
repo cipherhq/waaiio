@@ -181,14 +181,17 @@ describe('customer delete clears Scan to Pay contact details (#1764)', () => {
     expect(res.status).toBe(200);
     expect(s2pCall()!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
     expect((await res.json()).anonymized.scan_to_pay_payments).toBe(2);
-    // It runs after the order, profile and booking steps, and before the audit row.
+    // It runs after every other erase step (so a failure leaves only this one to retry), before the audit row.
     const order = m.calls.map((c) => `${c.table}.${c.op}`);
-    expect(order.indexOf('bookings.update')).toBeLessThan(order.indexOf('rpc.svc_erase_scan_to_pay_contacts'));
+    for (const earlier of ['orders.update', 'customer_profiles.update', 'bookings.update', 'chat_conversations.select', 'bot_sessions.update', 'bot_visit_starts.delete']) {
+      expect(order.indexOf(earlier)).toBeGreaterThanOrEqual(0);
+      expect(order.indexOf(earlier)).toBeLessThan(order.indexOf('rpc.svc_erase_scan_to_pay_contacts'));
+    }
     expect(m.audit).toHaveBeenCalledTimes(1);
     expect(m.audit.mock.calls[0][1].changes.anonymized_records.scan_to_pay_payments).toBe(2);
   });
 
-  it('reports a failure, with no audit row and no later step, when the erase errors', async () => {
+  it('reports a failure, with no audit row, when the erase errors (every other step has already run)', async () => {
     m.results['rpc.svc_erase_scan_to_pay_contacts'] = { data: null, error: { message: 'boom' } };
     const res = await post('2348031234567');
     expect(res.status).toBe(500);
