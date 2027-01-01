@@ -1214,12 +1214,12 @@ describe('Null-biz session CAS deactivation — P2 concurrency fix', () => {
       // (verified by source inspection above; here we confirm the mock contract)
       if (rows.length > 0) {
         // This is the "CAS succeeded" branch — send ONE error message, no insert
-        await sendPlatformTextMock('Something went wrong on our end. Send *Hi* to start over.');
+        await sendPlatformTextMock('⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
       }
 
       expect(insertMock).not.toHaveBeenCalled();
       expect(sendPlatformTextMock).toHaveBeenCalledTimes(1);
-      expect(sendPlatformTextMock).toHaveBeenCalledWith('Something went wrong on our end. Send *Hi* to start over.');
+      expect(sendPlatformTextMock).toHaveBeenCalledWith('⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
     });
   });
 });
