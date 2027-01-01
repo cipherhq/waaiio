@@ -723,13 +723,16 @@ export class BotService {
       // Check for custom response messages from the party
       let responseMsg = `${defaultEmoji[rsvpStatus]} ${defaultLabel[rsvpStatus]}`;
       let rsvpTier: string | null = null;
+      let rsvpWhitelabel: boolean | null = null;
       try {
         const { data: inv } = await this.supabase
           .from('event_invites')
-          .select('party_id, business_id, businesses:business_id(subscription_tier)')
+          .select('party_id, business_id, businesses:business_id(subscription_tier, is_whitelabel)')
           .eq('id', inviteId)
           .single();
-        rsvpTier = (inv?.businesses as unknown as { subscription_tier: string } | null)?.subscription_tier || null;
+        const rsvpBiz = inv?.businesses as unknown as { subscription_tier: string; is_whitelabel?: boolean | null } | null;
+        rsvpTier = rsvpBiz?.subscription_tier || null;
+        rsvpWhitelabel = rsvpBiz?.is_whitelabel ?? null;
         if (inv?.party_id) {
           const { data: party } = await this.supabase
             .from('parties')
@@ -743,7 +746,7 @@ export class BotService {
         }
       } catch (err) { logger.warn('[BOT] Custom RSVP message lookup failed (using default):', err); }
 
-      await this.sendText(from, `${responseMsg}${getPoweredByFooter(rsvpTier)}`);
+      await this.sendText(from, `${responseMsg}${getPoweredByFooter(rsvpTier, rsvpWhitelabel)}`);
 
       // Notify host via email + WhatsApp (non-blocking)
       try {
@@ -775,7 +778,7 @@ export class BotService {
             subject: `RSVP: ${guestName} ${statusLabel} — ${eventName}`,
             // The guest name is typed by the guest: escaped, so it shows as text in the email.
             emailHtml: `<div style="font-family:sans-serif;max-width:500px;margin:0 auto"><h2 style="color:#6C2BD9">New RSVP Response</h2><p>${esc(guestName)} has ${statusLabel} your invitation to <strong>${esc(eventName)}</strong>.</p>${getPoweredByHtml(rsvpTier)}</div>`,
-            whatsappText: `📋 *RSVP Update*\n\n${guestName} has ${statusLabel} your invitation to *${eventName}*.${getPoweredByFooter(rsvpTier)}`,
+            whatsappText: `📋 *RSVP Update*\n\n${guestName} has ${statusLabel} your invitation to *${eventName}*.${getPoweredByFooter(rsvpTier, rsvpWhitelabel)}`,
           }).catch(err => logger.error('[BOT] Failed to notify owner of RSVP response:', err));
         }
       } catch (err) { logger.warn('[BOT] RSVP handling failed (non-critical):', err); }
