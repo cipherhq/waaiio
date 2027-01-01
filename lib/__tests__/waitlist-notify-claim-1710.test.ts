@@ -245,3 +245,28 @@ describe('#1710 waitlist Notify: the waiting list cannot be read (Graphify on #1
     expect(h.sent).toEqual([]);
   });
 });
+
+describe('#1710 waitlist Notify reads only as much of the list as it needs (Graphify on #1753)', () => {
+  it('1,500 never-failed customers, count 1: one page is read, and the oldest is told', async () => {
+    const rows = Array.from({ length: 1500 }, (_, i) => {
+      const at = new Date(Date.UTC(2026, 0, 1) + i * 60_000).toISOString();
+      return { id: `n${i}`, business_id: BIZ, customer_phone: `+2347${String(i).padStart(9, '0')}`, customer_name: `N${i}`,
+        status: 'waiting', notified_at: null, created_at: at, updated_at: at };
+    });
+    h.db = createMemoryDb({ businesses: [{ id: BIZ, name: 'Biz' }], waitlist_entries: rows });
+    let pagesRead = 0;
+    const origFrom = h.db.from.bind(h.db);
+    h.db.from = (t: string) => {
+      const q = origFrom(t);
+      if (t === 'waitlist_entries') {
+        const origRange = q.range.bind(q);
+        q.range = (a: number, b: number) => { pagesRead++; return origRange(a, b); };
+      }
+      return q;
+    };
+    const { body } = await notify({ count: 1 });
+    expect(body.notified_count).toBe(1);
+    expect(h.sent.map(s => s.to)).toEqual(['2347000000000']);
+    expect(pagesRead).toBe(1);
+  });
+});

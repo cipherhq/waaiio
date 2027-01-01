@@ -72,10 +72,14 @@ export async function POST(request: NextRequest) {
       // then those a send failed for, the longest-ago failure first. A failed send stamps updated_at
       // (and the M020 trigger stamps it on every update; nothing else updates a waiting entry), so
       // updated_at later than created_at marks a failure. PostgREST can't compare two columns, so the
-      // list is read page by page (light columns) and ordered here; sends stay bounded by
-      // limit + EXTRA_CANDIDATES.
+      // list is read page by page (light columns), stopping once enough never-failed customers are found,
+      // and ordered here; sends stay bounded by limit + EXTRA_CANDIDATES.
       type Waiting = { id: string; customer_phone: string; customer_name: string | null; created_at: string; updated_at: string | null };
+      const failedAt = (e: Waiting) =>
+        e.updated_at && Date.parse(e.updated_at) > Date.parse(e.created_at) ? Date.parse(e.updated_at) : null;
+      const needed = limit + EXTRA_CANDIDATES;
       const data: Waiting[] = [];
+      let freshSeen = 0;
       for (let from = 0; ; from += PAGE) {
         const { data: page, error: pageError } = await supabase
           .from('waitlist_entries')
@@ -87,19 +91,22 @@ export async function POST(request: NextRequest) {
           .range(from, from + PAGE - 1);
         // A failed read must not look like a short or empty waiting list.
         if (pageError) throw new Error(`Waitlist read failed: ${pageError.message}`);
-        data.push(...((page as Waiting[] | null) || []));
-        if (!page || page.length < PAGE) break;
+        const rows = (page as Waiting[] | null) || [];
+        data.push(...rows);
+        freshSeen += rows.filter(e => failedAt(e) === null).length;
+        if (rows.length < PAGE) break;
+        // Pages come oldest first, so once enough never-failed customers are found they are the
+        // ones that go first; later pages cannot change the pick.
+        if (freshSeen >= needed) break;
         if (data.length >= MAX_WAITING_READ) {
           logger.warn('[WAITLIST] Waiting list longer than the read cap; later entries not considered this time:', businessId);
           break;
         }
       }
-      const failedAt = (e: Waiting) =>
-        e.updated_at && Date.parse(e.updated_at) > Date.parse(e.created_at) ? Date.parse(e.updated_at) : null;
       const fresh = data.filter(e => failedAt(e) === null);
       const failed = data.filter(e => failedAt(e) !== null)
         .sort((a, b) => (failedAt(a) as number) - (failedAt(b) as number));
-      entries = [...fresh, ...failed].slice(0, limit + EXTRA_CANDIDATES);
+      entries = [...fresh, ...failed].slice(0, needed);
     }
 
     if (!entries || entries.length === 0) {
