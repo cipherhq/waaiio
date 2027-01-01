@@ -120,7 +120,17 @@ function manualPoll() {
     return schedule(cb,delay,...args);
   }) as typeof setInterval);
   const clear=vi.spyOn(globalThis,'clearInterval').mockImplementation((id)=>{if(id===-12345)return;cancel(id);});
-  return { async tick(){await act(async()=>{callback?.();await Promise.resolve();});}, restore(){intervals.mockRestore();clear.mockRestore();} };
+  const tick=async()=>{await act(async()=>{callback?.();await Promise.resolve();});};
+  // VerifyManager skips a poll while an earlier refresh is still settling, and that
+  // refresh can settle after its rows have already rendered. A tick in that gap sends
+  // nothing, exactly as the real 5-second timer would, and the page waits for the next
+  // one. This ticks until a poll is actually taken (it sends its first page read).
+  const takenTick=async()=>{
+    const start=captured.length;
+    const taken=()=>captured.slice(start).some(c=>c.op==='batches');
+    await waitFor(async()=>{if(!taken())await tick();expect(taken()).toBe(true);});
+  };
+  return { tick, takenTick, restore(){intervals.mockRestore();clear.mockRestore();} };
 }
 const windowRows=(count:number)=>Array.from({length:count},(_,i)=>({
   ...completed,id:'A'+String(i+1).padStart(3,'0'),total_rows:i+100,
@@ -192,7 +202,7 @@ describe('rendered Verify merchant journeys', () => {
 
       // The exact batch is visible on the refreshed page: no extra status call.
       batchStatus={...batchStatus,status:'inserting',inserted_rows:3,insertion_cursor:3};
-      batches=[batchStatus,...batches];captured.length=0;await poll.tick();
+      batches=[batchStatus,...batches];captured.length=0;await poll.takenTick();
       await screen.findByText('Generating codes: 3 of 8 processed.');
       expect(screen.getByRole('progressbar',{name:'Generation progress'}).getAttribute('value')).toBe('3');
       expect(screen.getByRole('progressbar',{name:'Generation progress'}).getAttribute('max')).toBe('8');
@@ -200,7 +210,7 @@ describe('rendered Verify merchant journeys', () => {
       // Displace it beyond the loaded page; only its exact scoped status is used.
       batches=batches.filter(row=>row.id!=='new-batch');
       batchStatus={...batchStatus,status:'completed',phase:'completed',inserted_rows:8,insertion_cursor:8};
-      captured.length=0;await poll.tick();
+      captured.length=0;await poll.takenTick();
       await screen.findByText('8 codes generated.');
       expect(screen.queryByRole('progressbar',{name:'Generation progress'})).toBeNull();
       expect(captured.some(c=>c.op==='batch_status'&&c.batchId==='new-batch')).toBe(true);
@@ -347,7 +357,7 @@ describe('rendered Verify merchant journeys', () => {
       const select=screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)!;
       fireEvent.click(select);await screen.findByText('••••1234');
       batches[pendingIndex]={...batches[pendingIndex],scan_cursor:3};
-      await poll.tick();
+      await poll.takenTick();
       await waitFor(()=>expect(screen.getByText(/validating · 3 processed/)).toBeTruthy());
       expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(51);
       expect(screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)?.getAttribute('aria-pressed')).toBe('true');
@@ -366,7 +376,7 @@ describe('rendered Verify merchant journeys', () => {
       const selected=screen.getAllByRole('button',{name:'View masked inventory'}).at(-1)!;
       fireEvent.click(selected);await screen.findByText('••••1234');
       batches=[{...completed,id:'A000',total_rows:999},...batches.map(row=>row.id===boundary?pendingRow(row,22):row)];
-      captured.length=0;await poll.tick();
+      captured.length=0;await poll.takenTick();
       await screen.findByText('validating · 22 processed');
       const pageReads=captured.filter(c=>c.op==='batches');
       expect(pageReads.map(c=>c.after)).toEqual([undefined,'A049']);
@@ -387,13 +397,13 @@ describe('rendered Verify merchant journeys', () => {
       fireEvent.click(await screen.findByRole('button',{name:'Load more batches'}));
       await screen.findByText('validating · 31 processed');
       batches=[{...completed,id:'A000',total_rows:999},...batches.map(row=>row.id===last?pendingRow(row,32):row)];
-      captured.length=0;await poll.tick();
+      captured.length=0;await poll.takenTick();
       await screen.findByText('validating · 32 processed');
       expect(captured.some(c=>c.op==='batch_status'&&c.batchId===last&&c.businessId===business&&c.lineId===line.id)).toBe(true);
       expect(screen.getByRole('button',{name:'Load more batches'})).toBeTruthy();
       expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(100);
       batches=batches.filter(row=>row.id!=='A001').map(row=>row.id===last?pendingRow(row,33):row);
-      captured.length=0;await poll.tick();
+      captured.length=0;await poll.takenTick();
       await screen.findByText('validating · 33 processed');
       expect(captured.filter(c=>c.op==='batches').map(c=>c.after)).toEqual([undefined,'A050']);
       expect(screen.getAllByRole('button',{name:'View masked inventory'})).toHaveLength(99);
@@ -437,7 +447,7 @@ describe('rendered Verify merchant journeys', () => {
       let release!:(rows:VerifyBatch[])=>void;
       const old=batches.slice(0,50);
       delayedBatch={businessId:'tenant-a',promise:new Promise(resolve=>{release=resolve;})};
-      captured.length=0;await poll.tick();
+      captured.length=0;await poll.takenTick();
       batches=[{...pendingRow(completed,61),id:'B001',total_rows:777}];
       fireEvent.change(screen.getByLabelText('Business'),{target:{value:'tenant-b'}});
       await screen.findByText('validating · 61 processed');
