@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { styledQrPng } from '@/lib/qr/styled-qr-png';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { formatCurrency, formatCurrencyCode, type CountryCode } from '@/lib/constants';
 import { encodeCode128B } from './code128';
 import { WAAIIO_WORDMARK_PNG, WAAIIO_WORDMARK_ASPECT } from './brand-assets';
@@ -21,6 +21,8 @@ export interface TicketPdfOptions {
   }>;
   verifyBaseUrl: string;
   subscriptionTier?: string;
+  /** The shop's own white-label switch (wins over the plan when known). */
+  isWhitelabel?: boolean | null;
   flyerUrl?: string;
   ticketType?: string;
   price?: number;
@@ -133,7 +135,7 @@ function drawBarcode(doc: any, code: string, barX: number, barLen: number, yTop:
 export async function generateTicketsPdf(opts: TicketPdfOptions): Promise<Buffer> {
   const { DEFAULT_TICKET_LABELS: TICKET_DEFAULTS } = await import('./localize-pdf');
   const TL = opts.labels || TICKET_DEFAULTS;
-  const whiteLabel = isWhiteLabel(opts.subscriptionTier);
+  const whiteLabel = isBusinessWhiteLabel(opts.subscriptionTier, opts.isWhitelabel);
 
   const doc: any = withPdfSafeText(new PDFDocument({ size: [PAGE_W, PAGE_H], margin: 0 }));
   const bufferPromise = collectPdfBuffer(doc);

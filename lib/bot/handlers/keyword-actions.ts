@@ -412,7 +412,7 @@ export async function executeKeywordAction(
             businessId: campaign.business_id,
             subject: `Keyword hit: ${kw.keyword}`,
             // Escaped, so the sender and keyword show as text in the email.
-            emailHtml: `<p>${esc(from)} texted "${esc(kw.keyword)}". You now have ${responseCount || 1} response${(responseCount || 1) === 1 ? '' : 's'}.</p><p>View results in your dashboard.</p>${getPoweredByHtml(kwTier)}`,
+            emailHtml: `<p>${esc(from)} texted "${esc(kw.keyword)}". You now have ${responseCount || 1} response${(responseCount || 1) === 1 ? '' : 's'}.</p><p>View results in your dashboard.</p>${getPoweredByHtml(kwTier, kwBiz?.is_whitelabel)}`,
             whatsappText: `🔑 *Keyword Hit*\n\n${from} texted "${kw.keyword}".\nTotal responses: ${responseCount || 1}\n\nView results in your dashboard.${getPoweredByFooter(kwTier, kwBiz?.is_whitelabel)}`,
           }).catch(err => logger.error('[KEYWORD-ACTIONS] Failed to notify owner of keyword hit:', err));
         }

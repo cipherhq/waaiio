@@ -50,7 +50,7 @@ export async function GET(
 
     const { data: business } = await supabase
       .from('businesses')
-      .select(`name, logo_url, subscription_tier, ${RETURN_LINK_COLUMNS}`)
+      .select(`name, logo_url, subscription_tier, is_whitelabel, ${RETURN_LINK_COLUMNS}`)
       .eq('id', parentContract.business_id)
       .single();
 
@@ -68,6 +68,7 @@ export async function GET(
         is_multi_signer: true,
         reference_code: parentContract.reference_code || null,
         subscription_tier: business?.subscription_tier || 'free',
+      is_whitelabel: business?.is_whitelabel === true,
         return_link: shopReturnLink(business),
       });
     }
@@ -102,6 +103,7 @@ export async function GET(
       logo_url: business?.logo_url || null,
       reference_code: parentContract.reference_code || null,
       subscription_tier: business?.subscription_tier || 'free',
+      is_whitelabel: business?.is_whitelabel === true,
       return_link: shopReturnLink(business),
     });
   }
@@ -109,7 +111,7 @@ export async function GET(
   // Get business name and branding
   const { data: business } = await supabase
     .from('businesses')
-    .select(`name, logo_url, subscription_tier, ${RETURN_LINK_COLUMNS}`)
+    .select(`name, logo_url, subscription_tier, is_whitelabel, ${RETURN_LINK_COLUMNS}`)
     .eq('id', contract.business_id)
     .single();
 
@@ -126,6 +128,7 @@ export async function GET(
       has_pdf: !!contract.signed_url?.endsWith('.pdf'),
       reference_code: contract.reference_code || null,
       subscription_tier: business?.subscription_tier || 'free',
+      is_whitelabel: business?.is_whitelabel === true,
       return_link: shopReturnLink(business),
     });
   }
@@ -160,6 +163,7 @@ export async function GET(
     logo_url: business?.logo_url || null,
     reference_code: contract.reference_code || null,
     subscription_tier: business?.subscription_tier || 'free',
+      is_whitelabel: business?.is_whitelabel === true,
     return_link: shopReturnLink(business),
   });
 }

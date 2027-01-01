@@ -7,7 +7,8 @@ import { generateReceiptPdf } from '@/lib/pdf/receipt-generator';
 import { ORDER_ITEMS_SELECT, toOrderLineItems, loadEntityReceiptTax } from '@/lib/receipts/line-items';
 import { buildReceiptTax } from '@/lib/tax/receipt';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
-import { PRICING_TIERS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { isOrderId, isPaidOrderStatus, phoneLast4 } from '../order-view';
 
 /**
@@ -37,7 +38,7 @@ export async function GET(
     const { data: order, error } = await supabase
       .from('orders')
       .select(`id, business_id, tax_snapshot, reference_code, status, total_amount, created_at, delivery_phone,
-        businesses!inner(name, country_code, subscription_tier, logo_url), ${ORDER_ITEMS_SELECT}`)
+        businesses!inner(name, country_code, subscription_tier, is_whitelabel, logo_url), ${ORDER_ITEMS_SELECT}`)
       .eq('id', id)
       .eq('channel', 'web')
       .maybeSingle();
@@ -61,7 +62,7 @@ export async function GET(
     }
 
     const biz = order.businesses as unknown as {
-      name: string; country_code: string | null; subscription_tier: string | null; logo_url: string | null;
+      name: string; country_code: string | null; subscription_tier: string | null; is_whitelabel?: boolean | null; logo_url: string | null;
     };
 
     // The buyer's name from the code-verified checkout (web_checkout_tokens.order_id, M636).
@@ -107,7 +108,7 @@ export async function GET(
       customerName,
       customerPhone: last4 ? `****${last4}` : '',
       countryCode: (biz.country_code || 'NG') as CountryCode,
-      whitelabel: PRICING_TIERS[tier]?.whitelabel === true,
+      whitelabel: isBusinessWhiteLabel(tier, biz.is_whitelabel),
       logoUrl: biz.logo_url || undefined,
       currencyCode: (paid.currency as string) || undefined,
       items,

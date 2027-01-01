@@ -3,7 +3,8 @@ import { generateReceiptPdf, generateHistoryPdf, generateAnnualStatementPdf } fr
 import type { HistoryRow, ReceiptLineItem } from '@/lib/pdf/receipt-generator';
 import { getEntityBalance } from '@/lib/payments/entity-balance';
 import { loadTicketLine, ORDER_ITEMS_SELECT, toOrderLineItems, loadEntityReceiptTax } from '@/lib/receipts/line-items';
-import { PRICING_TIERS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import type { ReceiptTaxSource } from '@/lib/tax/receipt';
 import { buildReceiptTax } from '@/lib/tax/receipt';
@@ -95,36 +96,36 @@ async function buildReceipt(
   const [bookingRes, bookingByPhoneRes, chargeRes, paymentRes, orderRes, donationRes, invoiceRes] = await Promise.all([
     // #889: a pending booking is unpaid, so it never becomes a "receipt".
     supabase.from('bookings')
-      .select('id, business_id, tax_snapshot, reference_code, date, status, total_amount, quantity, event_id, guest_name, created_at, services(name), businesses(name, country_code, subscription_tier, logo_url)')
+      .select('id, business_id, tax_snapshot, reference_code, date, status, total_amount, quantity, event_id, guest_name, created_at, services(name), businesses(name, country_code, subscription_tier, is_whitelabel, logo_url)')
       .eq('user_id', userId).in('status', ['completed', 'confirmed'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     // Fallback: find by guest_phone (bot bookings may not link user_id correctly)
     supabase.from('bookings')
-      .select('id, business_id, tax_snapshot, reference_code, date, status, total_amount, quantity, event_id, guest_name, created_at, services(name), businesses(name, country_code, subscription_tier, logo_url)')
+      .select('id, business_id, tax_snapshot, reference_code, date, status, total_amount, quantity, event_id, guest_name, created_at, services(name), businesses(name, country_code, subscription_tier, is_whitelabel, logo_url)')
       .or(`guest_phone.eq.${phoneVariants[0]},guest_phone.eq.${phoneVariants[1]}`)
       .in('status', ['completed', 'confirmed'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('subscription_charges')
       // #889: subscription_charges has no reference_code (the select always failed); gateway_reference is the ref.
-      .select('id, gateway_reference, amount, currency, status, created_at, businesses:business_id(name, country_code, subscription_tier, logo_url)')
+      .select('id, gateway_reference, amount, currency, status, created_at, businesses:business_id(name, country_code, subscription_tier, is_whitelabel, logo_url)')
       .eq('user_id', userId).eq('status', 'success')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('payments')
-      .select('id, business_id, tax_allocation, gateway_reference, amount, currency, status, created_at, booking_id, order_id, invoice_id, businesses:business_id(name, country_code, subscription_tier, logo_url)')
+      .select('id, business_id, tax_allocation, gateway_reference, amount, currency, status, created_at, booking_id, order_id, invoice_id, businesses:business_id(name, country_code, subscription_tier, is_whitelabel, logo_url)')
       .eq('user_id', userId).eq('status', 'success').eq('dva_sale_visible', true)
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('orders')
-      .select(`id, business_id, tax_snapshot, reference_code, status, total_amount, created_at, businesses:business_id(name, country_code, subscription_tier, logo_url), ${ORDER_ITEMS_SELECT}`)
+      .select(`id, business_id, tax_snapshot, reference_code, status, total_amount, created_at, businesses:business_id(name, country_code, subscription_tier, is_whitelabel, logo_url), ${ORDER_ITEMS_SELECT}`)
       .eq('user_id', userId).in('status', ['confirmed', 'processing', 'ready', 'delivered'])
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('campaign_donations')
       // #889: the campaign column is title (name does not exist, so this query always failed).
-      .select('id, reference_code, amount, currency, status, created_at, donor_name, campaigns:campaign_id(title, businesses:business_id(name, country_code, subscription_tier, logo_url))')
+      .select('id, reference_code, amount, currency, status, created_at, donor_name, campaigns:campaign_id(title, businesses:business_id(name, country_code, subscription_tier, is_whitelabel, logo_url))')
       .in('donor_phone', phoneVariants)
       .eq('status', 'success')
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     supabase.from('invoices')
-      .select('id, business_id, tax_snapshot, invoice_number, currency, total_amount, status, paid_at, created_at, customer_name, businesses:business_id(name, country_code, subscription_tier, logo_url)')
+      .select('id, business_id, tax_snapshot, invoice_number, currency, total_amount, status, paid_at, created_at, customer_name, businesses:business_id(name, country_code, subscription_tier, is_whitelabel, logo_url)')
       .eq('customer_phone', customerPhone).eq('status', 'paid')
       .order('paid_at', { ascending: false }).limit(1).maybeSingle(),
   ]);
@@ -162,8 +163,8 @@ async function buildReceipt(
   const d = best.data;
   // For donations, business is nested under campaigns.businesses
   const biz = best.source === 'donation'
-    ? (d.campaigns as any)?.businesses as { name: string; country_code?: string; subscription_tier?: string; logo_url?: string } | null
-    : d.businesses as { name: string; country_code?: string; subscription_tier?: string; logo_url?: string } | null;
+    ? (d.campaigns as any)?.businesses as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null; logo_url?: string } | null
+    : d.businesses as { name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null; logo_url?: string } | null;
   const svc = d.services as { name: string } | null;
   const cc = (biz?.country_code || 'NG') as CountryCode;
 
@@ -248,7 +249,7 @@ async function buildReceipt(
     customerName: buyerName || customerName,
     customerPhone,
     countryCode: cc,
-    whitelabel: PRICING_TIERS[tier]?.whitelabel === true,
+    whitelabel: isBusinessWhiteLabel(tier, biz?.is_whitelabel),
     logoUrl: biz?.logo_url || undefined,
     // #889: the payment's own currency where the row records it; otherwise the business country.
     currencyCode: d.currency || undefined,

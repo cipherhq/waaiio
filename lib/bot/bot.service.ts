@@ -777,7 +777,7 @@ export class BotService {
             businessId: invite.business_id,
             subject: `RSVP: ${guestName} ${statusLabel} — ${eventName}`,
             // The guest name is typed by the guest: escaped, so it shows as text in the email.
-            emailHtml: `<div style="font-family:sans-serif;max-width:500px;margin:0 auto"><h2 style="color:#6C2BD9">New RSVP Response</h2><p>${esc(guestName)} has ${statusLabel} your invitation to <strong>${esc(eventName)}</strong>.</p>${getPoweredByHtml(rsvpTier)}</div>`,
+            emailHtml: `<div style="font-family:sans-serif;max-width:500px;margin:0 auto"><h2 style="color:#6C2BD9">New RSVP Response</h2><p>${esc(guestName)} has ${statusLabel} your invitation to <strong>${esc(eventName)}</strong>.</p>${getPoweredByHtml(rsvpTier, rsvpWhitelabel)}</div>`,
             whatsappText: `📋 *RSVP Update*\n\n${guestName} has ${statusLabel} your invitation to *${eventName}*.${getPoweredByFooter(rsvpTier, rsvpWhitelabel)}`,
           }).catch(err => logger.error('[BOT] Failed to notify owner of RSVP response:', err));
         }
@@ -5830,7 +5830,7 @@ export class BotService {
     if (!business && session.business_id) {
       const { data: biz } = await this.supabase
         .from('businesses')
-        .select('id, name, slug, category, flow_type, subscription_tier, trial_ends_at, metadata, operating_hours, country_code, payment_gateway')
+        .select('id, name, slug, category, flow_type, subscription_tier, is_whitelabel, trial_ends_at, metadata, operating_hours, country_code, payment_gateway')
         .eq('id', session.business_id)
         .single();
       business = biz as BusinessRecord | null;

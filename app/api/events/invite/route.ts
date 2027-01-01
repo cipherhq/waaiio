@@ -15,7 +15,7 @@ import { toInviteGuestPhone, inviteGuestPhoneVariants, adoptExistingInvite } fro
 import { customerEmailSendBlocked } from '@/lib/customer-block';
 import { escText } from '@/lib/email/escape';
 import { wrap } from '@/lib/email/layout';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 const RATE_LIMIT_MAP = new Map<string, { count: number; resetAt: number }>();
 const RATE_LIMIT_MAX = 50;
@@ -148,7 +148,7 @@ export async function POST(request: NextRequest) {
   // Get business details + owner name for the message
   const { data: business } = await service
     .from('businesses')
-    .select('name, country_code, owner_id, subscription_tier')
+    .select('name, country_code, owner_id, subscription_tier, is_whitelabel')
     .eq('id', businessId)
     .single();
 
@@ -359,9 +359,9 @@ export async function POST(request: NextRequest) {
                     <p style="margin: 4px 0 12px; font-size: 12px; color: #555;">Receive reminders and updates for this event on WhatsApp.</p>
                     <a href="${publicInviteUrl}" style="background: #25D366; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-weight: bold; font-size: 13px;">Get WhatsApp Invite</a>
                   </div>
-                  <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')}${business?.subscription_tier !== 'business' ? ' · Powered by Waaiio' : ''}</p>
+                  <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')}${business?.is_whitelabel !== true && business?.subscription_tier !== 'business' ? ' · Powered by Waaiio' : ''}</p>
                 </div>
-              `, { businessName: business?.name || undefined, whitelabel: business?.subscription_tier === 'business', shopEmail: true }),
+              `, { businessName: business?.name || undefined, whitelabel: business?.is_whitelabel === true || business?.subscription_tier === 'business', shopEmail: true }),
             });
             results.push({ phone, status: 'email_sent', note: 'Guest not on WhatsApp — invite sent via email with opt-in link' });
           } catch (emailErr) {
@@ -462,7 +462,7 @@ export async function POST(request: NextRequest) {
               </div>
               <p style="color: #999; font-size: 12px;">From ${escText(business?.name || 'Waaiio')} · Powered by Waaiio</p>
             </div>
-          `, { businessName: business?.name || undefined, whitelabel: isWhiteLabel(business?.subscription_tier), shopEmail: true }),
+          `, { businessName: business?.name || undefined, whitelabel: isBusinessWhiteLabel(business?.subscription_tier, business?.is_whitelabel), shopEmail: true }),
         }).catch(err => logger.error(`[INVITE] Email failed for ${email}:`, err));
       }
     } catch (err) {

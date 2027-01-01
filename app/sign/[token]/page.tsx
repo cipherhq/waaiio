@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { ReturnToShop } from '@/components/ReturnToShop';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface ContractInfo {
   return_link?: string | null;
@@ -23,6 +23,7 @@ interface ContractInfo {
   logo_url?: string | null;
   reference_code?: string | null;
   subscription_tier?: string;
+  is_whitelabel?: boolean;
 }
 
 type PageState = 'loading' | 'otp_required' | 'otp_verifying' | 'ready' | 'signing' | 'submitting' | 'success' | 'already_signed' | 'declined' | 'error';
@@ -429,7 +430,7 @@ export default function SignPage() {
           )}
 
           <ReturnToShop link={contract?.return_link} />
-          {!isWhiteLabel(contract?.subscription_tier) && (
+          {!isBusinessWhiteLabel(contract?.subscription_tier, contract?.is_whitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -451,7 +452,7 @@ export default function SignPage() {
             You have declined to sign &quot;{contract?.title}&quot;. The sender has been notified.
           </p>
           <ReturnToShop link={contract?.return_link} />
-          {!isWhiteLabel(contract?.subscription_tier) && (
+          {!isBusinessWhiteLabel(contract?.subscription_tier, contract?.is_whitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -559,7 +560,7 @@ export default function SignPage() {
           </p>
 
           <ReturnToShop link={contract?.return_link} />
-          {!isWhiteLabel(contract?.subscription_tier) && (
+          {!isBusinessWhiteLabel(contract?.subscription_tier, contract?.is_whitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>

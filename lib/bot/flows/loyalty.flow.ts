@@ -259,8 +259,9 @@ const loyaltyRedeemStep: FlowStepConfig = {
           '',
           `Type *my points* to check your balance`,
           `Type *Hi* to book or order`,
-          ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
-        ].join('\n')),
+        ].join('\n'))
+          // The copy-key line is already in the customer's language, so it stays out of ctx.t().
+          + (getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? `\n\n${getFlowCopy(ctx.copyLang, 'greeting.powered_by')}` : ''),
       });
 
       // Notify business owner about redemption

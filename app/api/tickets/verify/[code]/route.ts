@@ -44,7 +44,7 @@ export async function GET(
         image_url,
         self_checkin_enabled,
         business_id,
-        businesses!inner ( subscription_tier, ${RETURN_LINK_COLUMNS} )
+        businesses!inner ( subscription_tier, is_whitelabel, ${RETURN_LINK_COLUMNS} )
       ),
       booking:bookings!booking_id (
         quantity,
@@ -77,7 +77,7 @@ export async function GET(
   const isBusinessTeam = await isSignedInBusinessMember(req, supabase, event?.business_id);
   const guestPhone = isBusinessTeam ? (ticket.guest_phone || '') : undefined;
 
-  const eventBiz = event?.businesses as unknown as { subscription_tier?: string } & ReturnLinkShop | null;
+  const eventBiz = event?.businesses as unknown as { subscription_tier?: string; is_whitelabel?: boolean | null } & ReturnLinkShop | null;
 
   return NextResponse.json({
     valid: ticket.status === 'valid',
@@ -98,6 +98,7 @@ export async function GET(
       self_checkin_enabled: event?.self_checkin_enabled || false,
       image_url: event?.image_url || null,
       subscription_tier: eventBiz?.subscription_tier || 'free',
+      is_whitelabel: eventBiz?.is_whitelabel === true,
       return_link: shopReturnLink(eventBiz),
     },
   });

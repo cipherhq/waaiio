@@ -208,11 +208,13 @@ export async function deliverTicketsWhatsApp(opts: TicketDeliveryContext): Promi
 
   // Fetch subscription tier for white-label branding, plus organiser name and logo for the ticket
   let subscriptionTier: string | undefined;
+  let businessIsWhitelabel: boolean | null = null;
   let businessName: string | undefined;
   let businessLogoUrl: string | undefined;
   try {
-    const { data: bizTier } = await supabase.from('businesses').select('subscription_tier, name, logo_url').eq('id', businessId).single();
+    const { data: bizTier } = await supabase.from('businesses').select('subscription_tier, is_whitelabel, name, logo_url').eq('id', businessId).single();
     subscriptionTier = bizTier?.subscription_tier || 'free';
+    businessIsWhitelabel = bizTier?.is_whitelabel ?? null;
     businessName = bizTier?.name || undefined;
     businessLogoUrl = bizTier?.logo_url || undefined;
   } catch (err) { logger.warn('[TICKETS] Failed to fetch subscription tier, defaulting to free:', err); subscriptionTier = 'free'; }
@@ -245,7 +247,7 @@ export async function deliverTicketsWhatsApp(opts: TicketDeliveryContext): Promi
       ticketPdfLabels = await resolvePdfLabels(opts.supabase, guestPhone, businessId, 'ticket', 'proactive');
     }
     const pdfBuffer = await generateTicketsPdf({
-      eventName, eventDate, eventTime, venue, guestName, referenceCode, tickets, verifyBaseUrl, subscriptionTier,
+      eventName, eventDate, eventTime, venue, guestName, referenceCode, tickets, verifyBaseUrl, subscriptionTier, isWhitelabel: businessIsWhitelabel,
       flyerUrl: opts.flyerUrl,
       ticketType: opts.ticketTypeName,
       price: opts.ticketPrice,
@@ -313,12 +315,12 @@ export async function deliverTicketsEmail(opts: TicketDeliveryContext): Promise<
 
   const { data: biz, error: bizError } = await supabase
     .from('businesses')
-    .select('name, subscription_tier')
+    .select('name, subscription_tier, is_whitelabel')
     .eq('id', businessId)
     .single();
   if (bizError) throw new Error(`ticket_email_business_lookup_failed:${bizError.message}`);
 
-  const { isWhiteLabel: isWl } = await import('@/lib/whitelabel');
+  const { isBusinessWhiteLabel } = await import('@/lib/whitelabel');
   // Slice 5B: Translate ticket email labels if non-English customer
   let ticketEmailLabels: import('@/lib/email/localize-email').TicketEmailLabels | undefined;
   let ticketWrapperLabels: import('@/lib/email/localize-email').EmailWrapperLabels | undefined;
@@ -345,7 +347,7 @@ export async function deliverTicketsEmail(opts: TicketDeliveryContext): Promise<
     referenceCode,
     formattedAmount: opts.amount ? formatCurrency(opts.amount, opts.countryCode || 'US') : 'Paid',
     ticketCodes: tickets.map(t => t.ticketCode),
-    whitelabel: isWl(biz?.subscription_tier),
+    whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     labels: ticketEmailLabels,
     wrapperLabels: ticketWrapperLabels,
   });

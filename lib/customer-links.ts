@@ -18,7 +18,7 @@
  */
 import { sendEmail } from '@/lib/email/client';
 import { wrap, h, p, btn, esc, businessFrom } from '@/lib/email/templates';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { checkRateLimitAsync } from '@/lib/rate-limit';
 
 export const CUSTOMER_LINK_KINDS = ['ticket', 'booking', 'order', 'stay'] as const;
@@ -38,6 +38,8 @@ export interface CustomerLinkTarget {
   businessId: string;
   businessName: string;
   subscriptionTier: string;
+  /** The shop's own white-label switch (wins over the plan when known). */
+  isWhitelabel?: boolean | null;
   /** Ticket code or reference code (shown in the email and the audit row). */
   code: string;
   url: string;
@@ -139,11 +141,12 @@ export async function loadCustomerLinkTarget(
   }
 
   const { data: biz } = await service.from('businesses')
-    .select('name, subscription_tier').eq('id', base.businessId).maybeSingle();
+    .select('name, subscription_tier, is_whitelabel').eq('id', base.businessId).maybeSingle();
   return {
     ...base,
     businessName: biz?.name || 'Business',
     subscriptionTier: biz?.subscription_tier || 'free',
+    isWhitelabel: biz?.is_whitelabel ?? null,
     url: customerLinkUrl(kind, linkCode ?? base.code),
   };
 }
@@ -173,7 +176,7 @@ export function customerLinkEmail(target: CustomerLinkTarget): { subject: string
   ].join('\n');
   return {
     subject: `Your ${labels.noun} from ${target.businessName}`,
-    html: wrap(body, { businessName: target.businessName, whitelabel: isWhiteLabel(target.subscriptionTier), shopEmail: true }),
+    html: wrap(body, { businessName: target.businessName, whitelabel: isBusinessWhiteLabel(target.subscriptionTier, target.isWhitelabel), shopEmail: true }),
   };
 }
 

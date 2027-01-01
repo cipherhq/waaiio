@@ -11,7 +11,8 @@ import { formatDisplayDate } from '@/lib/bot/format-date';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 import { generateInvoicePdf, type InvoicePdfData } from '@/lib/pdf/invoice-pdf-generator';
-import { PRICING_TIERS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 
 function generateToken(): string {
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
     // Get business details
     const { data: biz } = await service
       .from('businesses')
-      .select('id, name, owner_id, country_code, logo_url, subscription_tier')
+      .select('id, name, owner_id, country_code, logo_url, subscription_tier, is_whitelabel')
       .eq('id', invoice.business_id)
       .single();
 
@@ -189,7 +190,7 @@ export async function POST(request: NextRequest) {
         if (waOutcome.status === 'accepted') {
           const cc = (biz.country_code || 'NG') as CountryCode;
           const tier = (biz.subscription_tier || 'free') as SubscriptionTier;
-          const isPaidTier = PRICING_TIERS[tier]?.whitelabel === true || tier !== 'free';
+          const isPaidTier = isBusinessWhiteLabel(tier) || tier !== 'free';
 
           const pdfData: InvoicePdfData = {
             businessName: biz.name,
@@ -220,7 +221,7 @@ export async function POST(request: NextRequest) {
             terms: invoice.terms || null,
             status: invoice.status,
             countryCode: cc,
-            whitelabel: isPaidTier,
+            whitelabel: biz.is_whitelabel === true || isPaidTier,
             logoUrl: isPaidTier ? (biz.logo_url || null) : null,
           };
 

@@ -28,17 +28,18 @@ export async function GET(request: NextRequest) {
     status: string;
     quantity?: number;
     subscriptionTier?: string;
+    isWhitelabel?: boolean | null;
   } | null = null;
 
   // Check bookings
   const { data: booking } = await supabase
     .from('bookings')
-    .select('reference_code, date, status, quantity, services(name), businesses(name, logo_url, subscription_tier)')
+    .select('reference_code, date, status, quantity, services(name), businesses(name, logo_url, subscription_tier, is_whitelabel)')
     .eq('reference_code', ref)
     .maybeSingle();
 
   if (booking) {
-    const biz = booking.businesses as unknown as { name: string; logo_url?: string; subscription_tier?: string } | null;
+    const biz = booking.businesses as unknown as { name: string; logo_url?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
     const svc = booking.services as unknown as { name: string } | null;
     receiptData = {
       type: 'Booking Receipt',
@@ -50,6 +51,7 @@ export async function GET(request: NextRequest) {
       status: booking.status,
       quantity: booking.quantity || 1,
       subscriptionTier: biz?.subscription_tier || 'free',
+      isWhitelabel: biz?.is_whitelabel ?? null,
     };
   }
 
@@ -57,12 +59,12 @@ export async function GET(request: NextRequest) {
   if (!receiptData) {
     const { data: order } = await supabase
       .from('orders')
-      .select('reference_code, status, created_at, businesses:business_id(name, logo_url, subscription_tier)')
+      .select('reference_code, status, created_at, businesses:business_id(name, logo_url, subscription_tier, is_whitelabel)')
       .eq('reference_code', ref)
       .maybeSingle();
 
     if (order) {
-      const biz = order.businesses as unknown as { name: string; logo_url?: string; subscription_tier?: string } | null;
+      const biz = order.businesses as unknown as { name: string; logo_url?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
       receiptData = {
         type: 'Order Receipt',
         businessName: biz?.name || 'Business',
@@ -72,6 +74,7 @@ export async function GET(request: NextRequest) {
         referenceCode: order.reference_code,
         status: order.status,
         subscriptionTier: biz?.subscription_tier || 'free',
+      isWhitelabel: biz?.is_whitelabel ?? null,
       };
     }
   }
@@ -149,10 +152,10 @@ export async function GET(request: NextRequest) {
 
         {/* Footer */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 40px', background: '#fafafa', borderTop: '1px solid #eee' }}>
-          {r.subscriptionTier !== 'business' && (
+          {r.isWhitelabel !== true && r.subscriptionTier !== 'business' && (
             <div style={{ fontSize: 11, color: '#aaa', display: 'flex' }}>Powered by Waaiio</div>
           )}
-          {r.subscriptionTier !== 'business' && (
+          {r.isWhitelabel !== true && r.subscriptionTier !== 'business' && (
             <div style={{ fontSize: 11, color: '#aaa', display: 'flex' }}>waaiio.com</div>
           )}
         </div>

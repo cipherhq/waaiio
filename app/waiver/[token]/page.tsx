@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams } from 'next/navigation';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface WaiverInfo {
   id: string;
@@ -13,6 +13,7 @@ interface WaiverInfo {
   business_name: string;
   logo_url: string | null;
   subscription_tier?: string;
+  is_whitelabel?: boolean;
 }
 
 type PageState = 'loading' | 'ready' | 'submitting' | 'success' | 'error';
@@ -310,7 +311,7 @@ export default function WaiverSignPage() {
               ? 'A confirmation has been sent to you.'
               : 'Thank you for signing.'}
           </p>
-          {!isWhiteLabel(waiver?.subscription_tier) && (
+          {!isBusinessWhiteLabel(waiver?.subscription_tier, waiver?.is_whitelabel) && (
             <p className="mt-6 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -648,7 +649,7 @@ export default function WaiverSignPage() {
         </div>
       </div>
 
-      {!isWhiteLabel(waiver?.subscription_tier) && (
+      {!isBusinessWhiteLabel(waiver?.subscription_tier, waiver?.is_whitelabel) && (
         <p className="pb-20 md:pb-4 text-center text-xs text-gray-400">Powered by Waaiio</p>
       )}
     </div>

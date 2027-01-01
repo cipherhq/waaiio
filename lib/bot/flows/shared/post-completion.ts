@@ -7,7 +7,8 @@ import { getEnabledCapabilities } from '@/lib/capabilities/service';
 import type { CapabilityId } from '@/lib/capabilities/types';
 import { generateReceiptPdf } from '@/lib/pdf/receipt-generator';
 import { getFlowCopy } from '@/lib/bot/flows/flow-localization';
-import { PRICING_TIERS, type CountryCode, type SubscriptionTier } from '@/lib/constants';
+import { type CountryCode } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { triggerSequences } from '@/lib/bot/automation/sequence-service';
 import { evaluateRules } from '@/lib/bot/automation/rules-engine';
 import { calculateLtvTier } from '@/lib/bot/customer-intelligence';
@@ -121,13 +122,13 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
 
   // Parallel: load capabilities + business data in one round-trip
   let capabilities: CapabilityId[];
-  let biz: { name: string; country_code: string | null; subscription_tier: string | null; metadata: Record<string, unknown> | null } | null;
+  let biz: { name: string; country_code: string | null; subscription_tier: string | null; is_whitelabel?: boolean | null; metadata: Record<string, unknown> | null } | null;
   try {
     const [caps, bizResult] = await Promise.all([
       getEnabledCapabilities(supabase, businessId),
       supabase
         .from('businesses')
-        .select('name, country_code, subscription_tier, metadata, logo_url')
+        .select('name, country_code, subscription_tier, is_whitelabel, metadata, logo_url')
         .eq('id', businessId)
         .single(),
     ]);
@@ -231,7 +232,7 @@ export async function handlePostCompletion(params: PostCompletionParams): Promis
         receiptLang = receiptL10n.language;
       } catch { /* fall back to English */ }
       const cc = (biz?.country_code || 'NG') as CountryCode;
-      const isWhitelabel = PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true;
+      const isWhitelabel = isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel);
       // Slice 5B: Resolve deterministic receipt PDF labels
       let receiptPdfLabels: import('@/lib/pdf/localize-pdf').ReceiptPdfLabels | undefined;
       if (translate !== ((text: string) => Promise.resolve(text))) {

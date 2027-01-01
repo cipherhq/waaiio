@@ -38,7 +38,7 @@ export async function GET(
     // Get business name and logo
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name, logo_url, subscription_tier')
+      .select('name, logo_url, subscription_tier, is_whitelabel')
       .eq('id', template.business_id)
       .single();
 
@@ -51,6 +51,7 @@ export async function GET(
       business_name: biz?.name || 'Business',
       logo_url: biz?.logo_url || null,
       subscription_tier: biz?.subscription_tier || 'free',
+      is_whitelabel: biz?.is_whitelabel === true,
     });
   } catch (err) {
     logger.error('Waiver token GET error:', err);

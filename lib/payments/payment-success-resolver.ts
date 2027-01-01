@@ -24,7 +24,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
 
 /** The payment columns needed by the payment-success page */
-const PAYMENT_SELECT = 'id, status, amount, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, businesses(phone, name, country_code, subscription_tier)' as const;
+const PAYMENT_SELECT = 'id, status, amount, booking_id, invoice_id, campaign_id, order_id, reservation_id, business_id, metadata, businesses(phone, name, country_code, subscription_tier, is_whitelabel)' as const;
 
 export type ResolvedPayment = {
   id: string;
@@ -37,7 +37,7 @@ export type ResolvedPayment = {
   reservation_id: string | null;
   business_id: string | null;
   metadata: Record<string, unknown> | null;
-  businesses: { phone: string; name: string; country_code?: string; subscription_tier?: string } | null;
+  businesses: { phone: string; name: string; country_code?: string; subscription_tier?: string; is_whitelabel?: boolean | null } | null;
 };
 
 export type ResolutionPath = 'gateway_reference' | 'booking_reference' | 'legacy_stripe_metadata';

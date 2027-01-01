@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { rsvpPrefillText } from '@/lib/whatsapp/prefill-messages';
 import { PhoneInput } from '@/components/auth/PhoneInput';
 import { type CountryCode } from '@/lib/constants';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 interface EventDetails {
   id: string;
@@ -22,6 +22,7 @@ interface EventDetails {
   business_name: string;
   business_country: string;
   subscription_tier?: string;
+  is_whitelabel?: boolean;
 }
 
 type PageState = 'loading' | 'not_found' | 'form' | 'sending' | 'sent';
@@ -172,7 +173,7 @@ export default function PublicInvitePage() {
             </a>
           )}
 
-          {!isWhiteLabel(event?.subscription_tier) && (
+          {!isBusinessWhiteLabel(event?.subscription_tier, event?.is_whitelabel) && (
             <p className="mt-4 text-xs text-gray-400">Powered by Waaiio</p>
           )}
         </div>
@@ -277,7 +278,7 @@ export default function PublicInvitePage() {
             </form>
           </div>
 
-          {!isWhiteLabel(event?.subscription_tier) && (
+          {!isBusinessWhiteLabel(event?.subscription_tier, event?.is_whitelabel) && (
             <div className="border-t border-gray-100 px-6 py-4 text-center">
               <p className="text-xs text-gray-400">Powered by Waaiio</p>
             </div>
