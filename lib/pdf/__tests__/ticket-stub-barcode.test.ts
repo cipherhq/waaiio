@@ -23,7 +23,7 @@ vi.mock('@/lib/qr/styled-qr-png', async (importOriginal) => {
 });
 
 const whiteLabel = vi.hoisted(() => ({ on: false }));
-vi.mock('@/lib/whitelabel', () => ({ isWhiteLabel: () => whiteLabel.on }));
+vi.mock('@/lib/whitelabel', () => ({ isWhiteLabel: () => whiteLabel.on, isBusinessWhiteLabel: () => whiteLabel.on }));
 
 import { encodeCode128B } from '../code128';
 import { generateTicketsPdf } from '../ticket-generator';

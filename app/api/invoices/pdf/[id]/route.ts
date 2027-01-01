@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { generateInvoicePdf } from '@/lib/pdf/invoice-pdf-generator';
-import { PRICING_TIERS, type SubscriptionTier } from '@/lib/constants';
+import { isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { logger } from '@/lib/logger';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 
@@ -73,7 +73,7 @@ export async function GET(
     // Fetch business name + tier
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name, logo_url, country_code, subscription_tier')
+      .select('name, logo_url, country_code, subscription_tier, is_whitelabel')
       .eq('id', invoice.business_id)
       .single();
 
@@ -113,7 +113,7 @@ export async function GET(
       terms: invoice.terms,
       status: invoice.status,
       countryCode: (biz?.country_code || 'NG') as 'NG' | 'US' | 'GB' | 'GH' | 'KE' | 'ZA',
-      whitelabel: PRICING_TIERS[(biz?.subscription_tier || 'free') as SubscriptionTier]?.whitelabel === true,
+      whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel),
     });
 
     return new Response(new Uint8Array(buffer), {

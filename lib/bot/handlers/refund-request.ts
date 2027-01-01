@@ -344,14 +344,16 @@ async function handleRefundReason(
     metadata: { payment_id: selected.id, reason },
   });
 
-  // Notify business owner via email/WhatsApp
+  // Notify business owner via email/WhatsApp. White-label shops get no Powered by line.
+  const { data: refundShop } = await supabase.from('businesses')
+    .select('subscription_tier, is_whitelabel').eq('id', selected.businessId).maybeSingle();
   notifyOwnerGeneric({
     supabase,
     sender: messageSender,
     businessId: selected.businessId,
     subject: 'New Refund Request',
     // The name and reason are typed by the customer: escaped, so they show as text in the email.
-    emailHtml: `<p><strong>${esc(customerName || phoneP)}</strong> has requested a refund of ${esc(requestedDisplay)}.</p><p><strong>Reason:</strong> ${esc(reason)}</p><p>Review this request in your dashboard.</p>${getPoweredByHtml(null)}`,
+    emailHtml: `<p><strong>${esc(customerName || phoneP)}</strong> has requested a refund of ${esc(requestedDisplay)}.</p><p><strong>Reason:</strong> ${esc(reason)}</p><p>Review this request in your dashboard.</p>${getPoweredByHtml(refundShop?.subscription_tier, refundShop?.is_whitelabel)}`,
     whatsappText: `💰 *New Refund Request*\n\nFrom: ${customerName || phoneP}\nAmount: ${requestedDisplay}\nReason: ${reason}\n\nReview in your dashboard.`,
     // #1193 F12 item 10: paid template alert, sent only if the owner switched refund requests on.
     whatsappAlert: { kind: 'refund_request', eventKey: `refund:${refundRow?.id ?? selected.id}`, title: 'New refund request',

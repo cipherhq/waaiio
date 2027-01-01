@@ -24,7 +24,7 @@ import { lookupStoreCustomerEmail } from '@/lib/bot/flows/shared/customer-email'
 import { resolveProactiveLocalization } from '@/lib/payments/proactive-localization';
 import { fillFlowCopy, getFlowCopy } from '@/lib/bot/flows/flow-localization';
 import { viewOptionsPostback } from '@/lib/bot/flows/shared/navigation';
-import { getPoweredByInteractiveFooter, isWhiteLabel } from '@/lib/whitelabel';
+import { getPoweredByInteractiveFooter, isBusinessWhiteLabel } from '@/lib/whitelabel';
 import { sendEmail } from '@/lib/email/client';
 import { wrap, p, esc } from '@/lib/email/templates';
 
@@ -108,7 +108,7 @@ export async function notifyCustomerOfRejectedRequest(
       html: wrap(`<div lang="${esc(lang)}">${p(esc(sentence))}</div>`, {
         businessName: shopName || undefined,
         shopEmail: true, // a nameless shop still gets the shop look and no Waaiio Reply-To
-        whitelabel: shop.is_whitelabel ?? isWhiteLabel(shop.subscription_tier),
+        whitelabel: isBusinessWhiteLabel(shop.subscription_tier, shop.is_whitelabel),
       }),
       noRetry: true,
       idempotencyKey: `refund-request-rejected-customer/${request.id}`,

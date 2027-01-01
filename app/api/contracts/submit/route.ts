@@ -6,7 +6,7 @@ import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
 import { esc } from '@/lib/email/templates';
-import { isWhiteLabel } from '@/lib/whitelabel';
+import { getPoweredByHtml, isBusinessWhiteLabel } from '@/lib/whitelabel';
 
 function generateSigRef(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -175,7 +175,7 @@ export async function POST(request: NextRequest) {
     // Get business info
     const { data: biz } = await supabase
       .from('businesses')
-      .select('name, country_code, phone, owner_id, logo_url, subscription_tier')
+      .select('name, country_code, phone, owner_id, logo_url, subscription_tier, is_whitelabel')
       .eq('id', activeContract.business_id)
       .single();
 
@@ -364,7 +364,7 @@ export async function POST(request: NextRequest) {
             businessId: activeContract.business_id,
             subject: `Contract signed: ${activeContract.title}`,
             // Escaped, so the title shows as text in the email.
-            emailHtml: `<p>All signers have signed "${esc(activeContract.title)}". View it in your dashboard.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+            emailHtml: `<p>All signers have signed "${esc(activeContract.title)}". View it in your dashboard.</p>${getPoweredByHtml(biz?.subscription_tier, biz?.is_whitelabel)}`,
             whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by all signers! View from your dashboard.\n\n_Powered by Waaiio_`,
           }).catch(() => {});
         }
@@ -431,7 +431,7 @@ export async function POST(request: NextRequest) {
             from: businessFrom(businessName),
             subject: `Your signed copy \u2014 ${activeContract.title}`,
             // E3: escaped values in the shop's layout; same words.
-            html: wrap(`<p>Hi ${esc(signerName)},</p><p>Your signed copy of "${esc(activeContract.title)}" from ${esc(businessName)} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
+            html: wrap(`<p>Hi ${esc(signerName)},</p><p>Your signed copy of "${esc(activeContract.title)}" from ${esc(businessName)} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p>${getPoweredByHtml(biz?.subscription_tier, biz?.is_whitelabel)}`, { businessName: biz?.name || undefined, whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel), shopEmail: true }),
           });
         } catch (emailErr) {
           logger.warn('Failed to email signed copy:', emailErr);
@@ -568,7 +568,7 @@ export async function POST(request: NextRequest) {
           from: businessFrom(businessName),
           subject: `Your signed copy \u2014 ${activeContract.title}`,
           // E3: escaped values in the shop's layout; same words.
-            html: wrap(`<p>Hi ${esc(signerName)},</p><p>Your signed copy of "${esc(activeContract.title)}" from ${esc(businessName)} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`, { businessName: biz?.name || undefined, whitelabel: isWhiteLabel(biz?.subscription_tier), shopEmail: true }),
+            html: wrap(`<p>Hi ${esc(signerName)},</p><p>Your signed copy of "${esc(activeContract.title)}" from ${esc(businessName)} is ready.</p><p><a href="${permanentUrl}">Download Signed Document</a></p><p>This link does not expire \u2014 access your document anytime.</p>${getPoweredByHtml(biz?.subscription_tier, biz?.is_whitelabel)}`, { businessName: biz?.name || undefined, whitelabel: isBusinessWhiteLabel(biz?.subscription_tier, biz?.is_whitelabel), shopEmail: true }),
         });
       } catch (emailErr) {
         logger.warn('Failed to email signed copy:', emailErr);
@@ -583,7 +583,7 @@ export async function POST(request: NextRequest) {
         businessId: activeContract.business_id,
         subject: `Contract signed: ${activeContract.title}`,
         // The signer name is typed by the signer: escaped, so it shows as text in the email.
-        emailHtml: `<p>${esc(signerName)} signed "${esc(activeContract.title)}". View it in your dashboard.</p><p style="color:#999;font-size:12px">Powered by Waaiio</p>`,
+        emailHtml: `<p>${esc(signerName)} signed "${esc(activeContract.title)}". View it in your dashboard.</p>${getPoweredByHtml(biz?.subscription_tier, biz?.is_whitelabel)}`,
         whatsappText: `✅ *Contract Signed*\n\n"${activeContract.title}" has been signed by ${signerName}! View from your dashboard.\n\n_Powered by Waaiio_`,
       }).catch(() => {});
     }

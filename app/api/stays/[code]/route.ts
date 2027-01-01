@@ -38,14 +38,14 @@ export async function GET(
     .from('reservations')
     .select(`
       reference_code, check_in, check_out, nights, guests, nightly_rate, total_amount, deposit_amount, status,
-      business:businesses!business_id(name, country_code, subscription_tier, ${RETURN_LINK_COLUMNS}),
+      business:businesses!business_id(name, country_code, subscription_tier, is_whitelabel, ${RETURN_LINK_COLUMNS}),
       property:properties!property_id(name, address)
     `)
     .eq('confirmation_code', code)
     .maybeSingle();
   if (!stay) return notFound;
 
-  const business = one(stay.business) as { name?: string | null; country_code?: string | null; subscription_tier?: string | null } & ReturnLinkShop | null;
+  const business = one(stay.business) as { name?: string | null; country_code?: string | null; subscription_tier?: string | null; is_whitelabel?: boolean | null } & ReturnLinkShop | null;
   const property = one(stay.property) as { name?: string | null; address?: string | null } | null;
   const cc = (business?.country_code || 'NG') as CountryCode;
   const deposit = Number(stay.deposit_amount || 0);
@@ -65,6 +65,7 @@ export async function GET(
       deposit: deposit > 0 ? formatCurrency(deposit, cc) : null,
       status: stay.status,
       subscription_tier: business?.subscription_tier || 'free',
+      is_whitelabel: business?.is_whitelabel === true,
       return_link: shopReturnLink(business),
     },
   }, { headers: { 'Cache-Control': 'no-store' } });

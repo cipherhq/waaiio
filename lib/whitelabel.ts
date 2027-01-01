@@ -10,6 +10,19 @@ export function isWhiteLabel(subscriptionTier: string | null | undefined): boole
 }
 
 /**
+ * Whether a shop hides all Waaiio branding (Owner rule 2026-11-05: white-label
+ * accounts never show Powered by). The per-business `businesses.is_whitelabel`
+ * switch wins over the plan when known, the same rule the menus, greeting and
+ * text footers use. Web pages, emails, receipts and PDFs all decide with this.
+ */
+export function isBusinessWhiteLabel(
+  subscriptionTier: string | null | undefined,
+  businessIsWhitelabel?: boolean | null,
+): boolean {
+  return businessIsWhitelabel ?? isWhiteLabel(subscriptionTier);
+}
+
+/**
  * Returns the "Powered by Waaiio" footer for WhatsApp text messages (Markdown
  * italic), or empty string for white-label accounts.
  *
@@ -21,7 +34,7 @@ export function getPoweredByFooter(
   subscriptionTier: string | null | undefined,
   businessIsWhitelabel?: boolean | null,
 ): string {
-  if (businessIsWhitelabel ?? isWhiteLabel(subscriptionTier)) return '';
+  if (isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel)) return '';
   return '\n\n_Powered by Waaiio_';
 }
 
@@ -38,14 +51,18 @@ export function getPoweredByInteractiveFooter(
   subscriptionTier: string | null | undefined,
   businessIsWhitelabel?: boolean | null,
 ): string | undefined {
-  if (businessIsWhitelabel ?? isWhiteLabel(subscriptionTier)) return undefined;
+  if (isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel)) return undefined;
   return 'Powered by Waaiio.com';
 }
 
 /**
- * Returns the "Powered by Waaiio" footer as HTML, or empty string for white-label accounts.
+ * Returns the "Powered by Waaiio" footer as HTML, or empty string for white-label
+ * accounts (`businessIsWhitelabel` wins over the plan when known).
  */
-export function getPoweredByHtml(subscriptionTier: string | null | undefined): string {
-  if (isWhiteLabel(subscriptionTier)) return '';
+export function getPoweredByHtml(
+  subscriptionTier: string | null | undefined,
+  businessIsWhitelabel?: boolean | null,
+): string {
+  if (isBusinessWhiteLabel(subscriptionTier, businessIsWhitelabel)) return '';
   return '<p style="color:#999;font-size:12px">Powered by Waaiio</p>';
 }

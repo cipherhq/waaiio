@@ -139,7 +139,7 @@ describe('Real deliverTicketsWhatsApp wiring', () => {
       tickets: [{ ticketCode: 'TK-XYZ', ticketNumber: 1, totalTickets: 1 }],
     } as any);
 
-    expect(select).toHaveBeenCalledWith('subscription_tier, name, logo_url');
+    expect(select).toHaveBeenCalledWith('subscription_tier, is_whitelabel, name, logo_url');
     expect(mockGenerateTicketsPdf).toHaveBeenCalledWith(expect.objectContaining({
       subscriptionTier: 'growth',
       businessName: 'Citadel of Grace',
