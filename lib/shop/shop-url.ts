@@ -56,3 +56,14 @@ export function publicShopUrl(slug: string, productSegment?: string): string {
   if (shop) return `${shop}/${tail}`;
   return `${appOrigin()}/s/${tail}`;
 }
+
+/**
+ * Where a web-shop order page lives, for links built away from the shop (#1742): the payment
+ * return page runs on the app domain, but a shop-domain order's access cookie exists only on the
+ * shop domain. Shop domain configured → `https://waaiio.shop/order/<id>`; not configured →
+ * `<fallbackOrigin>/order/<id>`, where the default empty origin keeps the same-host path (exactly
+ * as before) and server links pass their existing app origin.
+ */
+export function webOrderPageHref(orderId: string, fallbackOrigin = ''): string {
+  return `${configuredShopOrigin() ?? fallbackOrigin}/order/${orderId}`;
+}

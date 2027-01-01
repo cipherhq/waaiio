@@ -716,6 +716,7 @@ export const reservationFlow: FlowDefinition = {
           referenceCode: '(pending)',
           countryCode: cc,
           subscriptionTier: ctx.business?.subscription_tier,
+          isWhitelabel: ctx.business?.is_whitelabel,
         });
 
         // #268: Add T&C if required
@@ -1072,6 +1073,7 @@ export const reservationFlow: FlowDefinition = {
                 referenceCode: reservation.reference_code,
                 countryCode: cc,
                 subscriptionTier: ctx.business?.subscription_tier,
+                isWhitelabel: ctx.business?.is_whitelabel,
               });
 
               // #268: Consolidated dual-option into 1 message
@@ -1118,6 +1120,7 @@ export const reservationFlow: FlowDefinition = {
               referenceCode: reservation.reference_code,
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
+              isWhitelabel: ctx.business?.is_whitelabel,
             });
 
             // #268: Consolidated into 1 message
@@ -1175,6 +1178,7 @@ export const reservationFlow: FlowDefinition = {
               referenceCode: reservation.reference_code,
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
+              isWhitelabel: ctx.business?.is_whitelabel,
             });
 
             return [
@@ -1270,7 +1274,7 @@ export const reservationFlow: FlowDefinition = {
             'See you soon!',
             resCalLinks ? resCalLinks : null,
             '',
-            ...(getPoweredByFooter(ctx.business?.subscription_tier) ? ['', '_Powered by Waaiio_'] : []),
+            ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
           ].filter(Boolean).join('\n'),
         }];
       },

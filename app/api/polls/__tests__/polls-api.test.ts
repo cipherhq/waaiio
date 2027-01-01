@@ -541,7 +541,8 @@ describe('POST /api/polls/[id]/send', () => {
     }));
   });
 
-  it('counts a false helper result as failed after inserting a new session', async () => {
+  // #1718: a send that did not go out leaves the customer's chat as it was (no session written).
+  it('counts a false helper result as failed without writing a session', async () => {
     const sessionQuery = setupActiveSend();
     mockSendWithTemplate.mockResolvedValueOnce({ sent: false });
 
@@ -552,10 +553,8 @@ describe('POST /api/polls/[id]/send', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ sent: 0, failed: 1, skipped_no_permission: 0, total: 1 });
-    expect(sessionQuery.maybeSingle).toHaveBeenCalledOnce();
-    expect(sessionQuery.insert).toHaveBeenCalledWith(expect.objectContaining({
-      whatsapp_number: '+15555550102', business_id: BIZ.id, current_step: 'poll_question', is_active: true,
-    }));
+    expect(sessionQuery.maybeSingle).not.toHaveBeenCalled();
+    expect(sessionQuery.insert).not.toHaveBeenCalled();
     expect(sessionQuery.update).not.toHaveBeenCalled();
     expect(mockSendWithTemplate).toHaveBeenCalledTimes(1);
     expect(mockSendWithTemplate).toHaveBeenCalledWith(expect.objectContaining({ to: '+15555550102' }));
@@ -598,8 +597,11 @@ describe('POST /api/polls/[id]/send', () => {
     phones.forEach((phone, index) => {
       expect(mockSendWithTemplate).toHaveBeenNthCalledWith(index + 1, expect.objectContaining({ to: phone }));
     });
-    expect(sessionQuery.maybeSingle).toHaveBeenCalledTimes(phones.length);
-    expect(sessionQuery.insert).toHaveBeenCalledTimes(phones.length);
+    // #1718: only the two sends that went out open a poll chat.
+    expect(sessionQuery.maybeSingle).toHaveBeenCalledTimes(2);
+    expect(sessionQuery.insert).toHaveBeenCalledTimes(2);
+    expect((sessionQuery.insert as ReturnType<typeof vi.fn>).mock.calls.map((c: unknown[]) => (c[0] as { whatsapp_number: string }).whatsapp_number))
+      .toEqual(['+15555550101', '+15555550104']);
   });
 
   it('returns 400 when poll is not active', async () => {

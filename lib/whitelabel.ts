@@ -10,11 +10,18 @@ export function isWhiteLabel(subscriptionTier: string | null | undefined): boole
 }
 
 /**
- * Returns the "Powered by Waaiio" footer for WhatsApp messages (Markdown italic),
- * or empty string for white-label accounts.
+ * Returns the "Powered by Waaiio" footer for WhatsApp text messages (Markdown
+ * italic), or empty string for white-label accounts.
+ *
+ * `businessIsWhitelabel` is the per-business `businesses.is_whitelabel` switch.
+ * When known it wins over the plan: the same rule as the interactive footer
+ * below, so a shop's text messages and its menus agree.
  */
-export function getPoweredByFooter(subscriptionTier: string | null | undefined): string {
-  if (isWhiteLabel(subscriptionTier)) return '';
+export function getPoweredByFooter(
+  subscriptionTier: string | null | undefined,
+  businessIsWhitelabel?: boolean | null,
+): string {
+  if (businessIsWhitelabel ?? isWhiteLabel(subscriptionTier)) return '';
   return '\n\n_Powered by Waaiio_';
 }
 

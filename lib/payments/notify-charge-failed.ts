@@ -99,6 +99,7 @@ export async function notifyCustomerChargeFailed(
   const customerEmail = await findCustomerEmail(supabase, phone, businessId);
 
   await sendOrEmail({
+    messageCategory: 'service',
     supabase,
     sender: resolved.sender,
     to: phone,

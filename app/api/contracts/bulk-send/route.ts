@@ -146,7 +146,7 @@ export async function POST(request: NextRequest) {
         // Fallback to text (within 24h only)
         if (!sent) {
           try {
-            const result = await resolved.sender.sendText({ to: phone, text: message });
+            const result = await resolved.sender.sendText({ messageCategory: 'service', billingPurpose: 'bill_sent', to: phone, text: message });
             sent = result.success !== false;
           } catch (err) {
             logger.warn(`[CONTRACT-BULK] sendText failed for ${phone}:`, err);

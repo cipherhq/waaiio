@@ -135,15 +135,15 @@ const feedbackThanksStep: FlowStepConfig = {
           subject: `New ${stars} review from ${displayName}`,
           // Name and comment are typed by the customer: escaped, so they show as text in the email.
           emailHtml: `<p>${esc(displayName)} left a ${rating}-star review.${comment ? ` "${esc(comment)}"` : ''}</p><p>View feedback in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
-          whatsappText: `${stars} *New Review*\n\n${displayName} left a ${rating}-star review.${comment ? `\n"${comment}"` : ''}\n\nView feedback in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier)}`,
+          whatsappText: `${stars} *New Review*\n\n${displayName} left a ${rating}-star review.${comment ? `\n"${comment}"` : ''}\n\nView feedback in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier, ctx.business.is_whitelabel)}`,
         }).catch(err => logger.withContext({ op: 'feedback.owner-notify', ...safeLogErrorContext(err) }).error('[FEEDBACK] Failed to notify owner of new review'));
       }
     }
 
     const stars = '⭐'.repeat(rating);
     const thanks = rating >= 4
-      ? await ctx.t(`Thank you for the ${stars} rating! We appreciate your feedback.${getPoweredByFooter(ctx.business?.subscription_tier)}`)
-      : await ctx.t(`Thank you for your feedback ${stars}. We'll work to improve your experience.${getPoweredByFooter(ctx.business?.subscription_tier)}`);
+      ? await ctx.t(`Thank you for the ${stars} rating! We appreciate your feedback.${getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel)}`)
+      : await ctx.t(`Thank you for your feedback ${stars}. We'll work to improve your experience.${getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel)}`);
 
     const messages: PromptMessage[] = [{ type: 'text', text: thanks }];
 

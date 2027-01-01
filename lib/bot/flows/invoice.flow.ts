@@ -198,7 +198,7 @@ const invoicePayStep: FlowStepConfig = {
 
     const { data: invoice, error: invoiceError } = await ctx.supabase
       .from('invoices')
-      .select('id, reference_code, total_amount, amount_paid, status, business_id, businesses!inner(name, country_code, payment_gateway, subscription_tier)')
+      .select('id, reference_code, total_amount, amount_paid, status, business_id, businesses!inner(name, country_code, payment_gateway, subscription_tier, is_whitelabel)')
       .eq('id', invoiceId)
       .single();
 
@@ -231,7 +231,7 @@ const invoicePayStep: FlowStepConfig = {
       }];
     }
 
-    const biz = invoice.businesses as unknown as { name: string; country_code: string; payment_gateway: string | null; subscription_tier: string };
+    const biz = invoice.businesses as unknown as { name: string; country_code: string; payment_gateway: string | null; subscription_tier: string; is_whitelabel?: boolean | null };
     const cc = (biz?.country_code || 'NG') as CountryCode;
 
     // Find or create user
@@ -451,7 +451,7 @@ const invoicePayStep: FlowStepConfig = {
 
       return [{
         type: 'text',
-        text: await ctx.t(`💳 Pay ${formatCurrency(remainingAmount, cc)} for Invoice ${invoice.reference_code}\n\nTap the link below to pay securely:\n${result.url}\n\n💡 *What you can do:*\n• Type *my invoices* to check your invoices\n• Type *receipt* to get your payment receipt${getPoweredByFooter(biz.subscription_tier)}`),
+        text: await ctx.t(`💳 Pay ${formatCurrency(remainingAmount, cc)} for Invoice ${invoice.reference_code}\n\nTap the link below to pay securely:\n${result.url}\n\n💡 *What you can do:*\n• Type *my invoices* to check your invoices\n• Type *receipt* to get your payment receipt${getPoweredByFooter(biz.subscription_tier, biz.is_whitelabel)}`),
       }];
     } catch (err) {
       logger.error('[INVOICE] Payment initialization error:', err);

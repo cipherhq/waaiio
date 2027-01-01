@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
           }
           if (!sent) {
             try {
-              const result = await resolved.sender.sendText({ to: phone, text: message });
+              const result = await resolved.sender.sendText({ messageCategory: 'service', to: phone, text: message });
               sent = result.success !== false;
             } catch (chErr) {
               logger.warn('Channel send failed for revoke notification:', chErr);

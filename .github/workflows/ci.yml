@@ -156,7 +156,7 @@ jobs:
           set -euo pipefail
           test -f lib/shop/__tests__/customer-fee-web-shop-card.test.ts
           npx vitest run lib/shop/__tests__/customer-fee-web-shop-card.test.ts --reporter=json --outputFile.json=customer-fee-web-shop-card.json
-          node -e "const r=require('./customer-fee-web-shop-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==7||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 7 web-shop card fee tests to pass without skips');console.log('Customer fee web-shop card proof: '+t.length+' passed, 0 skipped')"
+          node -e "const r=require('./customer-fee-web-shop-card.json');const t=r.testResults.flatMap(s=>s.assertionResults||[]);if(!r.success||t.length!==9||t.some(x=>x.status!=='passed')||r.numPendingTests||r.numTodoTests)throw new Error('Expected all 9 web-shop card fee tests to pass without skips');console.log('Customer fee web-shop card proof: '+t.length+' passed, 0 skipped')"
       - name: "Customer fee: where the line lands on the managed web-shop card routes (gate G1b)"
         run: |
           set -euo pipefail

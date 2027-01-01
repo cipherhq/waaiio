@@ -265,14 +265,14 @@ export const rsvpFlow: FlowDefinition = {
         if (response === 'declined') {
           return [{
             type: 'text',
-            text: getFlowCopy(ctx.copyLang, 'rsvp.declined') + getPoweredByFooter(ctx.business?.subscription_tier),
+            text: getFlowCopy(ctx.copyLang, 'rsvp.declined') + getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel),
           }];
         }
 
         if (response === 'maybe') {
           return [{
             type: 'text',
-            text: getFlowCopy(ctx.copyLang, 'rsvp.maybe_response') + getPoweredByFooter(ctx.business?.subscription_tier),
+            text: getFlowCopy(ctx.copyLang, 'rsvp.maybe_response') + getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel),
           }];
         }
 
@@ -309,7 +309,7 @@ export const rsvpFlow: FlowDefinition = {
           '',
           getFlowCopy(ctx.copyLang, 'rsvp.see_you'),
           '',
-          ...(getPoweredByFooter(ctx.business?.subscription_tier) ? [getFlowCopy(ctx.copyLang, 'greeting.powered_by')] : []),
+          ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? [getFlowCopy(ctx.copyLang, 'greeting.powered_by')] : []),
         ].filter(Boolean);
 
         return [{ type: 'text', text: lines.join('\n') }];

@@ -138,6 +138,7 @@ export async function POST(request: NextRequest) {
         const dateLabel = formatDisplayDate(date, 'long', 'en', business.country_code || 'NG');
 
         await resolved.sender.sendText({
+          messageCategory: 'service',
           to: phone,
           text: [
             `✅ *Booking Confirmed!*`,

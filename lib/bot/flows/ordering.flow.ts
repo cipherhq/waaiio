@@ -3738,6 +3738,7 @@ export const orderingFlow: FlowDefinition = {
                 volumeDiscountAmount: volumeDiscountTotal || undefined,
                 countryCode: cc,
                 subscriptionTier: ctx.business?.subscription_tier,
+                isWhitelabel: ctx.business?.is_whitelabel,
                 lang: ctx.copyLang,
                 titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
               });
@@ -3790,6 +3791,7 @@ export const orderingFlow: FlowDefinition = {
               volumeDiscountAmount: volumeDiscountTotal || undefined,
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
+              isWhitelabel: ctx.business?.is_whitelabel,
               lang: ctx.copyLang,
               titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
             }), ctx.copyLang, paymentResult.customerFee, (n) => formatCurrency(n, cc))
@@ -3844,6 +3846,7 @@ export const orderingFlow: FlowDefinition = {
               volumeDiscountAmount: volumeDiscountTotal || undefined,
               countryCode: cc,
               subscriptionTier: ctx.business?.subscription_tier,
+              isWhitelabel: ctx.business?.is_whitelabel,
               lang: ctx.copyLang,
               titleKey: 'ordering.order_received', // recorded, not paid: payment has not happened yet
             });
@@ -3932,6 +3935,7 @@ export const orderingFlow: FlowDefinition = {
               addonsTotal: addonsTotal || undefined,
               volumeDiscountAmount: volumeDiscountTotal || undefined,
               subscriptionTier: ctx.business?.subscription_tier,
+              isWhitelabel: ctx.business?.is_whitelabel,
               lang: ctx.copyLang,
             }),
           },

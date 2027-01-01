@@ -402,7 +402,7 @@ export async function executeKeywordAction(
         {
           const [{ count: responseCount }, { data: kwBiz }] = await Promise.all([
             supabase.from('keyword_campaign_responses').select('id', { count: 'exact', head: true }).eq('campaign_id', campaign.id),
-            supabase.from('businesses').select('subscription_tier').eq('id', campaign.business_id).single(),
+            supabase.from('businesses').select('subscription_tier, is_whitelabel').eq('id', campaign.business_id).single(),
           ]);
           const kwTier = kwBiz?.subscription_tier || null;
           const { notifyOwnerGeneric } = await import('../flows/shared/notify-owner');
@@ -413,7 +413,7 @@ export async function executeKeywordAction(
             subject: `Keyword hit: ${kw.keyword}`,
             // Escaped, so the sender and keyword show as text in the email.
             emailHtml: `<p>${esc(from)} texted "${esc(kw.keyword)}". You now have ${responseCount || 1} response${(responseCount || 1) === 1 ? '' : 's'}.</p><p>View results in your dashboard.</p>${getPoweredByHtml(kwTier)}`,
-            whatsappText: `🔑 *Keyword Hit*\n\n${from} texted "${kw.keyword}".\nTotal responses: ${responseCount || 1}\n\nView results in your dashboard.${getPoweredByFooter(kwTier)}`,
+            whatsappText: `🔑 *Keyword Hit*\n\n${from} texted "${kw.keyword}".\nTotal responses: ${responseCount || 1}\n\nView results in your dashboard.${getPoweredByFooter(kwTier, kwBiz?.is_whitelabel)}`,
           }).catch(err => logger.error('[KEYWORD-ACTIONS] Failed to notify owner of keyword hit:', err));
         }
 

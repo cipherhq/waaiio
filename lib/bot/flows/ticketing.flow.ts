@@ -912,6 +912,7 @@ export const ticketingFlow: FlowDefinition = {
             totalAmount: total,
             referenceCode: booking.reference_code,
             subscriptionTier: ctx.business?.subscription_tier,
+            isWhitelabel: ctx.business?.is_whitelabel,
           }),
         }];
       },

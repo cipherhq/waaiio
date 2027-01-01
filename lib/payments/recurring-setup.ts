@@ -170,6 +170,7 @@ async function handleFrequencySelection(
     if (sender) {
       const phoneTo = phone.startsWith('+') ? phone.slice(1) : phone;
       await sender.sendButtons({
+        messageCategory: 'service',
         to: phoneTo,
         body: `How often would you like to contribute ${formattedAmount}?\n\nChoose a frequency:`,
         buttons: [
@@ -224,6 +225,7 @@ async function showConsentPrompt(
   if (sender) {
     const phoneTo = phone.startsWith('+') ? phone.slice(1) : phone;
     await sender.sendButtons({
+      messageCategory: 'service',
       to: phoneTo,
       body: `\u{1F4CB} *Recurring Payment Consent*\n\n${consentMessage}`,
       buttons: [
@@ -318,7 +320,7 @@ async function handleProviderSetup(
   // Send a "setting up" message
   if (sender) {
     const phoneTo = phone.startsWith('+') ? phone.slice(1) : phone;
-    await sender.sendText({ to: phoneTo, text: '\u{23F3} Setting up your recurring payment... Please wait.' });
+    await sender.sendText({ messageCategory: 'service', to: phoneTo, text: '\u{23F3} Setting up your recurring payment... Please wait.' });
   }
 
   try {
@@ -764,7 +766,7 @@ async function sendSetupMessage(
   if (!sender) return;
   try {
     const phoneTo = phone.startsWith('+') ? phone.slice(1) : phone;
-    await sender.sendText({ to: phoneTo, text });
+    await sender.sendText({ messageCategory: 'service', to: phoneTo, text });
   } catch {
     // Non-critical — setup state is already persisted in DB
   }

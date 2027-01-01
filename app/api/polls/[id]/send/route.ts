@@ -72,6 +72,45 @@ export async function POST(request: NextRequest, { params }: Params) {
         continue;
       }
 
+      // Send poll — use template to open 24h window, then interactive message
+      const { sendWithTemplate } = await import('@/lib/channels/send-with-template');
+      const { pollSurveyOpeningTemplate } = await import('@/lib/channels/poll-survey-opening-template');
+      const pollBody = `📊 *${poll.question}*\n\nTap your choice:`;
+
+      const result = await sendWithTemplate({
+        sender: resolved.sender,
+        to: phone,
+        templateName: pollSurveyOpeningTemplate(resolved.channel),
+        templateParams: [biz.name, poll.question],
+        followUpFn: async (s, p) => {
+          if (options.length <= 3) {
+            await s.sendButtons({
+              messageCategory: 'service',
+              to: p,
+              body: pollBody,
+              buttons: options.map((opt: string, i: number) => ({
+                id: `poll_vote_${i}`,
+                title: opt.slice(0, 20),
+              })),
+            });
+          } else {
+            await s.sendList({
+              messageCategory: 'service',
+              to: p,
+              title: 'Poll',
+              body: pollBody,
+              buttonLabel: 'Vote',
+              items: options.map((opt: string, i: number) => ({
+                title: opt.slice(0, 24),
+                postbackText: `poll_vote_${i}`,
+              })),
+            });
+          }
+        },
+      });
+      if (!result.sent) { failed++; continue; }
+
+      // #1718: open the chat only once the send went out; a failed send leaves the customer's chat as it was.
       // Create bot session for poll
       const { data: existingSession } = await service
         .from('bot_sessions')
@@ -103,43 +142,7 @@ export async function POST(request: NextRequest, { params }: Params) {
           is_active: true,
         });
       }
-
-      // Send poll — use template to open 24h window, then interactive message
-      const { sendWithTemplate } = await import('@/lib/channels/send-with-template');
-      const { pollSurveyOpeningTemplate } = await import('@/lib/channels/poll-survey-opening-template');
-      const pollBody = `📊 *${poll.question}*\n\nTap your choice:`;
-
-      const result = await sendWithTemplate({
-        sender: resolved.sender,
-        to: phone,
-        templateName: pollSurveyOpeningTemplate(resolved.channel),
-        templateParams: [biz.name, poll.question],
-        followUpFn: async (s, p) => {
-          if (options.length <= 3) {
-            await s.sendButtons({
-              to: p,
-              body: pollBody,
-              buttons: options.map((opt: string, i: number) => ({
-                id: `poll_vote_${i}`,
-                title: opt.slice(0, 20),
-              })),
-            });
-          } else {
-            await s.sendList({
-              to: p,
-              title: 'Poll',
-              body: pollBody,
-              buttonLabel: 'Vote',
-              items: options.map((opt: string, i: number) => ({
-                title: opt.slice(0, 24),
-                postbackText: `poll_vote_${i}`,
-              })),
-            });
-          }
-        },
-      });
-      if (result.sent) sent++;
-      else failed++;
+      sent++;
     } catch (err) {
       logger.error(`[POLL-SEND] Failed for ${phone}:`, (err as Error).message);
       failed++;

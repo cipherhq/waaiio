@@ -138,6 +138,7 @@ export async function POST(request: NextRequest) {
 
             try {
               await resolved.sender.sendButtons({
+                messageCategory: 'service',
                 to: cleanPhone,
                 body: message,
                 buttons: [
@@ -242,6 +243,7 @@ export async function POST(request: NextRequest) {
 
         try {
           await resolved.sender.sendButtons({
+            messageCategory: 'service',
             to: cleanPhone,
             body: message,
             buttons: [

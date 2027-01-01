@@ -24,6 +24,8 @@ export function getConfirmationMessage(opts: {
   amount?: number;
   countryCode?: CountryCode;
   subscriptionTier?: string | null;
+  /** The business's own white-label switch (`businesses.is_whitelabel`); wins over the plan. */
+  isWhitelabel?: boolean | null;
   lang?: string;
 }): string {
   const cc = opts.countryCode || 'NG';
@@ -43,7 +45,7 @@ export function getConfirmationMessage(opts: {
   }
 
   lines.push('', getFlowCopy(l, 'confirm.thank_you'));
-  const footer = getPoweredByFooter(opts.subscriptionTier);
+  const footer = getPoweredByFooter(opts.subscriptionTier, opts.isWhitelabel);
   if (footer) lines.push('', getFlowCopy(l, 'greeting.powered_by'));
   return lines.join('\n');
 }
@@ -56,6 +58,8 @@ export function getPaymentReceiptMessage(opts: {
   referenceCode: string;
   countryCode?: CountryCode;
   subscriptionTier?: string | null;
+  /** The business's own white-label switch (`businesses.is_whitelabel`); wins over the plan. */
+  isWhitelabel?: boolean | null;
   lang?: string;
 }): string {
   const cc = opts.countryCode || 'NG';
@@ -69,7 +73,7 @@ export function getPaymentReceiptMessage(opts: {
     `🔑 ${getFlowCopy(l, 'confirm.lbl_ref')} *${opts.referenceCode}*`,
     '',
     getFlowCopy(l, 'confirm.thank_payment'),
-    ...(getPoweredByFooter(opts.subscriptionTier) ? ['', getFlowCopy(l, 'greeting.powered_by')] : []),
+    ...(getPoweredByFooter(opts.subscriptionTier, opts.isWhitelabel) ? ['', getFlowCopy(l, 'greeting.powered_by')] : []),
   ].join('\n');
 }
 
@@ -86,6 +90,8 @@ export function getOrderConfirmationMessage(opts: {
   volumeDiscountAmount?: number;
   countryCode?: CountryCode;
   subscriptionTier?: string | null;
+  /** The business's own white-label switch (`businesses.is_whitelabel`); wins over the plan. */
+  isWhitelabel?: boolean | null;
   lang?: string;
   /**
    * Heading. Defaults to the post-payment one, 'confirm.order_confirmed' ("Order Confirmed!"), which
@@ -140,7 +146,7 @@ export function getOrderConfirmationMessage(opts: {
   }
 
   lines.push('', getFlowCopy(l, 'confirm.thank_order'));
-  const orderFooter = getPoweredByFooter(opts.subscriptionTier);
+  const orderFooter = getPoweredByFooter(opts.subscriptionTier, opts.isWhitelabel);
   if (orderFooter) lines.push('', getFlowCopy(l, 'greeting.powered_by'));
   return lines.join('\n');
 }
@@ -199,6 +205,8 @@ export function getReservationConfirmationMessage(opts: {
   referenceCode: string;
   countryCode?: CountryCode;
   subscriptionTier?: string | null;
+  /** The business's own white-label switch (`businesses.is_whitelabel`); wins over the plan. */
+  isWhitelabel?: boolean | null;
   lang?: string;
 }): string {
   const cc = opts.countryCode || 'NG';
@@ -221,7 +229,7 @@ export function getReservationConfirmationMessage(opts: {
   }
 
   lines.push(`🔑 ${getFlowCopy(l, 'confirm.lbl_ref')} *${opts.referenceCode}*`);
-  const resFooter = getPoweredByFooter(opts.subscriptionTier);
+  const resFooter = getPoweredByFooter(opts.subscriptionTier, opts.isWhitelabel);
   if (resFooter) lines.push('', getFlowCopy(l, 'greeting.powered_by'));
   return lines.join('\n');
 }
@@ -235,6 +243,8 @@ export function getTicketConfirmationMessage(opts: {
   referenceCode: string;
   countryCode?: CountryCode;
   subscriptionTier?: string | null;
+  /** The business's own white-label switch (`businesses.is_whitelabel`); wins over the plan. */
+  isWhitelabel?: boolean | null;
   lang?: string;
 }): string {
   const cc = opts.countryCode || 'NG';
@@ -256,6 +266,6 @@ export function getTicketConfirmationMessage(opts: {
     getFlowCopy(l, 'tips.receipt_purchase'),
     getFlowCopy(l, 'tips.hi_tickets'),
     '',
-    ...(getPoweredByFooter(opts.subscriptionTier) ? [getFlowCopy(l, 'greeting.powered_by')] : []),
+    ...(getPoweredByFooter(opts.subscriptionTier, opts.isWhitelabel) ? [getFlowCopy(l, 'greeting.powered_by')] : []),
   ].join('\n');
 }

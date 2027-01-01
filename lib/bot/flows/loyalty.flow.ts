@@ -111,12 +111,14 @@ const loyaltyHistoryStep: FlowStepConfig = {
       return [{ type: 'text', text: await ctx.t('No loyalty record found. Send *Hi* to start over.') }];
     }
 
+    // #1739: points are stored with or without the leading "+" (as the menu step reads them).
     const phone = ctx.from.startsWith('+') ? ctx.from : `+${ctx.from}`;
+    const phoneN = phone.slice(1);
     const { data: transactions } = await ctx.supabase
       .from('loyalty_transactions')
       .select('points_change, reason, created_at')
       .eq('business_id', ctx.business!.id)
-      .eq('customer_phone', phone)
+      .in('customer_phone', [phone, phoneN])
       .order('created_at', { ascending: false })
       .limit(10);
 
@@ -257,7 +259,7 @@ const loyaltyRedeemStep: FlowStepConfig = {
           '',
           `Type *my points* to check your balance`,
           `Type *Hi* to book or order`,
-          ...(getPoweredByFooter(ctx.business?.subscription_tier) ? ['', '_Powered by Waaiio_'] : []),
+          ...(getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel) ? ['', '_Powered by Waaiio_'] : []),
         ].join('\n')),
       });
 

@@ -101,9 +101,10 @@ export async function POST(request: NextRequest) {
           'Would you like to accept?',
         );
 
-        await sender.sendText({ to: phone, text: lines.join('\n') });
+        await sender.sendText({ messageCategory: 'service', to: phone, text: lines.join('\n') });
 
         await sender.sendButtons({
+          messageCategory: 'service',
           to: phone,
           body: 'Accept or decline this price:',
           buttons: [

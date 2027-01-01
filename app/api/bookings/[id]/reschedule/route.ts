@@ -172,6 +172,7 @@ export async function POST(
           ].join('\n');
 
           await sendOrEmail({
+            messageCategory: 'service',
             supabase: service,
             sender: resolved.sender,
             to: phone,

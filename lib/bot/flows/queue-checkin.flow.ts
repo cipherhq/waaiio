@@ -356,7 +356,7 @@ const queueConfirmCheckinStep: FlowStepConfig = {
     const completion = await prepareFreeCompletion(ctx, { completionKey: `queue:${entry.id}`, kind: 'queue' });
     await ctx.sender.sendText({
       to: ctx.from,
-      text: await ctx.t(`✅ You're in the queue, ${customerName}!\n\nYou're *#${queueNumber}* in line. ${waitText}\n\nWe'll message you when it's your turn! 🔔\n\n💡 Type *my position* to check your status${getPoweredByFooter(ctx.business?.subscription_tier)}`),
+      text: await ctx.t(`✅ You're in the queue, ${customerName}!\n\nYou're *#${queueNumber}* in line. ${waitText}\n\nWe'll message you when it's your turn! 🔔\n\n💡 Type *my position* to check your status${getPoweredByFooter(ctx.business?.subscription_tier, ctx.business?.is_whitelabel)}`),
     });
 
     await completion?.();

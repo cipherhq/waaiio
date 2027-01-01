@@ -355,3 +355,42 @@ describe('waitlist "a spot opened" (POST /api/waitlist/notify)', () => {
     expect(emailed()).toEqual(expected);
   });
 });
+
+// #1710: an entry is marked "notified" only when the customer was reached (WhatsApp or email),
+// and the WhatsApp text goes as a service reply (the send guard refuses a shop message with no category).
+describe('waitlist "a spot opened": marked notified only when it reached the customer (#1710)', () => {
+  async function notify(address: string) {
+    const db = blocks({
+      businesses: [{ id: BIZ, owner_id: 'owner-1', name: 'Biz', country_code: 'NG' }],
+      waitlist_entries: [{ id: 'w1', business_id: BIZ, customer_phone: CLEAR_PHONE, customer_name: 'Ada', status: 'waiting', position: 1, created_at: '2026-11-01' }],
+      customer_profiles: [{ business_id: BIZ, phone: CLEAR_PHONE, email: address }],
+      bookings: [], orders: [],
+    });
+    vi.resetModules();
+    const { POST } = await import('@/app/api/waitlist/notify/route');
+    const { NextRequest } = await import('next/server');
+    const res = await POST(new NextRequest('https://app.test/api/waitlist/notify', { method: 'POST', body: JSON.stringify({ businessId: BIZ, entryId: 'w1' }) }));
+    return { db, body: await res.json() };
+  }
+
+  it('nothing delivered (WhatsApp failed, email blocked): the entry stays waiting', async () => {
+    h.waFails = true;
+    const { db, body } = await notify(BLOCKED_EMAIL);
+    expect(db.tables.waitlist_entries[0].status).toBe('waiting');
+    expect(body.notified_count).toBe(0);
+  });
+
+  it('WhatsApp failed but the email went: the entry is notified', async () => {
+    h.waFails = true;
+    const { db, body } = await notify(CLEAR_EMAIL);
+    expect(db.tables.waitlist_entries[0].status).toBe('notified');
+    expect(body.notified_count).toBe(1);
+  });
+
+  it('the WhatsApp text fallback is a service reply', async () => {
+    h.waFails = true;
+    await notify(BLOCKED_EMAIL);
+    const text = h.wa.find(m => typeof m.text === 'string') as { messageCategory?: string } | undefined;
+    expect(text?.messageCategory).toBe('service');
+  });
+});

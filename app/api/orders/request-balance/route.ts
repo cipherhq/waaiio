@@ -109,6 +109,7 @@ export async function POST(request: NextRequest) {
         const phone = customerPhone.startsWith('+') ? customerPhone.slice(1) : customerPhone;
 
         await sender.sendText({
+          messageCategory: 'service', billingPurpose: 'bill_sent',
           to: phone,
           text: [
             `\u2705 *Your Order is Ready!*`,

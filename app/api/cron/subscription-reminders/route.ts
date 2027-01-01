@@ -76,6 +76,7 @@ export async function GET(request: NextRequest) {
           if (resolved) {
             const email = sub.customer_email || await findCustomerEmail(supabase, phone, sub.business_id);
             await sendOrEmail({
+              messageCategory: 'service',
               supabase,
               sender: resolved.sender,
               to: phone,
@@ -99,6 +100,7 @@ export async function GET(request: NextRequest) {
 
         const email = sub.customer_email || await findCustomerEmail(supabase, phone, sub.business_id);
         await sendOrEmail({
+          messageCategory: 'service',
           supabase,
           sender: resolved.sender,
           to: phone,

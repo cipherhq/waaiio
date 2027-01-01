@@ -202,7 +202,7 @@ const pollQuestionStep: FlowStepConfig = {
           subject: `New poll response: ${pollTitle}`,
           // Escaped, so names and titles show as text in the email.
           emailHtml: `<p>${esc(displayName)} voted in "${esc(pollTitle)}". View results in your dashboard.</p>${getPoweredByHtml(ctx.business.subscription_tier)}`,
-          whatsappText: `📊 *Poll Vote*\n\n${displayName} voted in "${pollTitle}".\n\nView results in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier)}`,
+          whatsappText: `📊 *Poll Vote*\n\n${displayName} voted in "${pollTitle}".\n\nView results in your dashboard.${getPoweredByFooter(ctx.business.subscription_tier, ctx.business.is_whitelabel)}`,
         }).catch(err => logger.withContext({ op: 'poll.owner-notify', ...safeLogErrorContext(err) }).error('[POLL] Failed to notify owner of poll vote'));
       }
     }
