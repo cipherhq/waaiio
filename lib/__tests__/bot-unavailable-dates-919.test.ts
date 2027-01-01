@@ -397,8 +397,8 @@ describe('T businesses open 24 hours (open and close both 00:00, M510)', () => {
     const { date, time } = await flow();
     const ctx = (extra: Record<string, unknown> = {}) => ctxFor({ db: mockDb(), operatingHours: allDaySat, sessionData: { date: SAT, ...extra } });
     const ids = rowIds(await time.prompt(ctx()));
-    // Hourly from 00:00; the list shows the first 10 (WhatsApp limit), later ones can be typed
-    expect(ids.slice(0, 10)).toEqual(['00:00', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00', '08:00', '09:00']);
+    // Hourly from 00:00; the first page shows 8 times, "More" and "Change Date" (10-row limit, #1730)
+    expect(ids).toEqual(['00:00', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00', '07:00', 'list_page_more', 'change_date']);
     expect(await time.validate('23:00', ctx())).toMatchObject({ valid: true, data: { time: '23:00' } });
     expect(await time.validate('10am', ctx())).toMatchObject({ valid: true, data: { time: '10:00' } });
     expect(await time.validate('10:30', ctx())).toMatchObject({ valid: true, data: { time: '10:30' } });
