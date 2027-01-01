@@ -144,8 +144,9 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
         (SELECT array_agg(e ORDER BY e) FROM (SELECT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END
            || ':' || a.privilege_type AS e FROM aclexplode(proacl) a) x) AS acl
       FROM pg_proc WHERE oid = 'public.svc_erase_scan_to_pay_contacts(uuid,text)'::regprocedure`);
-    expect(d).toEqual({ prosecdef: false, proconfig: ['search_path=""'], owner: d.owner, acl: [`${d.owner}:EXECUTE`, 'service_role:EXECUTE'].sort() });
-    expect((await q(`SELECT current_user AS u`))[0].u).toBe(d.owner);
+    // The owner is the role that applied the migration (this connection's role; postgres in CI).
+    const migrator = (await q(`SELECT current_user AS u`))[0].u as string;
+    expect(d).toEqual({ prosecdef: false, proconfig: ['search_path=""'], owner: migrator, acl: [`${migrator}:EXECUTE`, 'service_role:EXECUTE'].sort() });
   });
 
   it('the rollback drops the function; re-applying M722 restores it (run last)', async () => {

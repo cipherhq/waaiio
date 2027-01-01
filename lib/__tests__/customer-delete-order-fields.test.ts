@@ -131,8 +131,8 @@ describe('customer delete clears order contact fields (item 42)', () => {
     const res = await post('+2348031234567');
     expect(res.status).toBe(200);
     expect((await res.json()).anonymized.orders).toBe(1);
-    expect(m.calls.map((c) => `${c.table}.${c.op}`).slice(0, 4))
-      .toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update', 'customer_profiles.update']);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`).slice(0, 5))
+      .toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update', 'rpc.svc_erase_scan_to_pay_contacts', 'customer_profiles.update']);
   });
 
   // PR #1319 review A P2-3: the M604 address guard lets the order address be cleared only after the Waaiio Delivery
@@ -181,24 +181,29 @@ describe('customer delete clears Scan to Pay contact details (#1764)', () => {
     expect(res.status).toBe(200);
     expect(s2pCall()!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
     expect((await res.json()).anonymized.scan_to_pay_payments).toBe(2);
-    // It runs after every other erase step (so a failure leaves only this one to retry), before the audit row.
+    // It runs after the orders step and before the profile's phone is replaced (so a failed run can
+    // still be retried from the dashboard, which finds the customer by the profile's phone).
     const order = m.calls.map((c) => `${c.table}.${c.op}`);
-    for (const earlier of ['orders.update', 'customer_profiles.update', 'bookings.update', 'chat_conversations.select', 'bot_sessions.update', 'bot_visit_starts.delete']) {
-      expect(order.indexOf(earlier)).toBeGreaterThanOrEqual(0);
-      expect(order.indexOf(earlier)).toBeLessThan(order.indexOf('rpc.svc_erase_scan_to_pay_contacts'));
-    }
+    const at = order.indexOf('rpc.svc_erase_scan_to_pay_contacts');
+    expect(order.indexOf('orders.update')).toBeLessThan(at);
+    expect(at).toBeLessThan(order.indexOf('customer_profiles.update'));
     expect(m.audit).toHaveBeenCalledTimes(1);
     expect(m.audit.mock.calls[0][1].changes.anonymized_records.scan_to_pay_payments).toBe(2);
   });
 
-  it('reports a failure, with no audit row, when the erase errors (every other step has already run)', async () => {
+  it('reports a failure before the profile, bookings, chats or sessions change, when the erase errors', async () => {
     m.results['rpc.svc_erase_scan_to_pay_contacts'] = { data: null, error: { message: 'boom' } };
     const res = await post('2348031234567');
     expect(res.status).toBe(500);
     expect((await res.json()).success).toBeUndefined();
-    const order = m.calls.map((c) => `${c.table}.${c.op}`);
-    expect(order[order.length - 1]).toBe('rpc.svc_erase_scan_to_pay_contacts');
+    expect(m.calls.map((c) => `${c.table}.${c.op}`))
+      .toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update', 'rpc.svc_erase_scan_to_pay_contacts']);
     expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it('passes digits only when the shop sends a formatted phone', async () => {
+    await post('+234 (803) 123-4567');
+    expect(s2pCall()!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
   });
 
   it('never runs while the customer has an open order', async () => {
