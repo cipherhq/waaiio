@@ -73,7 +73,7 @@ describe('#1716 Classes page prices are whole currency units', () => {
     await renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Create Class' }));
     fireEvent.change(screen.getByPlaceholderText('e.g. Morning Yoga'), { target: { value: 'Evening Pilates' } });
-    fireEvent.change(screen.getByPlaceholderText('0.00'), { target: { value: '2500' } });
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '2500' } });
     const buttons = screen.getAllByRole('button', { name: 'Create Class' });
     fireEvent.click(buttons[buttons.length - 1]);
     await waitFor(() => expect(calls.some(c => c.url.includes('/api/classes/create'))).toBe(true));
