@@ -1721,3 +1721,54 @@ describe('verified global My Account shortcut and historical session recovery', 
     expect(out.some(m=>m.ids.includes('acct_back'))).toBe(false);
   });
 });
+
+describe('#1790: a live chat the shared number cannot select', () => {
+  /** A live chat with the shop, written without the shared number's stamp (or with another one). */
+  const unstamped = (shop: Shop, from: string, data: Record<string, unknown> = {}) => one<string>(`INSERT INTO bot_sessions
+    (whatsapp_number, business_id, current_step, session_data, is_active, expires_at)
+    VALUES ($1, $2, 'select_capability', $3, true, now() + interval '10 minutes') RETURNING id`, [from, shop.id, JSON.stringify(data)]);
+  const rowCount = (id: string) => one<number>('SELECT count(*)::int FROM bot_sessions WHERE id = $1', [id]);
+
+  it('with no stamp and nothing linked: it is freed, and the code opens a new chat stamped with this number', async () => {
+    const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
+    const out = await text(SHARED, from, shop.code);
+    expect(out.length).toBeGreaterThan(0);
+    expect(texts(out).join()).not.toContain(LOOP);
+    expect(await rowCount(old)).toBe(0);
+    const active = await shopSessions(from, shop);
+    expect(active).toHaveLength(1);
+    expect(active[0].session_data._inbound_channel_id).toBe(SHARED.id);
+  });
+
+  it('stamped with another number: that chat is real there, so it is kept as it was', async () => {
+    const shop = await makeShop(), from = customer(), old = await unstamped(shop, from, { _inbound_channel_id: SHARED2.id });
+    await text(SHARED, from, shop.code);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old]))
+      .toEqual([{ is_active: true, session_data: { _inbound_channel_id: SHARED2.id } }]);
+  });
+
+  it('the same customer\'s unstamped chat with another shop is not touched', async () => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    const theirs = await unstamped(other, from), old = await unstamped(shop, from);
+    await text(SHARED, from, shop.code);
+    expect(await rowCount(old)).toBe(0);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [theirs]))
+      .toEqual([{ is_active: true, session_data: {} }]);
+  });
+
+  it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before gets the guidance, not silence', async () => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code); // the shared number's selection is another shop
+    const old = await unstamped(shop, from);
+    const booking = randomUUID(), c = await pool.connect();
+    try {
+      await c.query('SET session_replication_role = replica'); // only this fixture row
+      await c.query(`INSERT INTO bookings (id, business_id, user_id, guest_phone, reference_code, date, time, party_size, bot_session_id)
+        VALUES ($1, $2, $3, $4, $5, current_date, '10:00', 1, $6)`, [booking, shop.id, randomUUID(), `+${from}`, `R${booking.slice(0, 8)}`, old]);
+    } finally { await c.query('SET session_replication_role = origin'); c.release(); }
+    const out = await text(SHARED, from, shop.code);
+    expect(texts(out)).toEqual([LOOP]);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: {} }]);
+    expect(await one<string>('SELECT bot_session_id::text FROM bookings WHERE id = $1', [booking])).toBe(old);
+  });
+});

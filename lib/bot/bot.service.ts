@@ -79,7 +79,7 @@ import { HOME_PATTERN, handleEscapeHatch as _handleEscapeHatch } from './handler
 import { handlePromoVerification as _handlePromoVerification } from './handlers/promo-verification';
 import type { PickupInbound } from '@/lib/promotions/customer-pickup';
 import { handleGlobalQuery, isOrdersQuery } from './handlers/global-queries';
-import { currentAccountChannel, currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, type AccountChannelScope } from './handlers/account-session-rotation';
+import { currentAccountChannel, currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, sessionHasNoLinkedWork, type AccountChannelScope } from './handlers/account-session-rotation';
 import { ConversationOrchestrator } from './conversation-orchestrator';
 import { answerTemporaryQuestion } from './business-knowledge';
 import { applyCorrection } from './correction-parser';
@@ -3387,7 +3387,17 @@ export class BotService {
           }
           if (existingBizSession) {
             const existingBiz = existingBizSession as unknown as BotSession;
-            if (existingBiz.is_active && existingBiz.expires_at && new Date(existingBiz.expires_at) > new Date()) {
+            const existingLive = !!existingBiz.is_active && !!existingBiz.expires_at && new Date(existingBiz.expires_at) > new Date();
+            // #1790: on the shared number, select_shared_conversation binds only a session stamped with
+            // this channel. A live row with no channel stamp at all (written by a path that does not stamp
+            // it) can never be selected, so resuming it leaves the customer stuck: free it instead, but only
+            // when no order, booking, reservation or active custom flow is linked to it (the same check
+            // that retires legacy account sessions). A row with linked work is resumed as before, and so is
+            // a row stamped with another number: that is a real chat there, and it is never ended here.
+            const unbindableShared = existingLive && !!sharedConversation
+              && existingBiz.session_data?._inbound_channel_id == null
+              && await sessionHasNoLinkedWork(this.supabase, existingBiz.id, businessId, from);
+            if (existingLive && !unbindableShared) {
               // Active and not expired — concurrently created. Resume it.
               session = existingBiz;
               logger.info('[BOT] #BIZ-SESSION: Resumed concurrently-created active session:', existingBiz.id);
@@ -3407,6 +3417,10 @@ export class BotService {
               // either inactive OR expired (the row we read was one of these).
               if (!existingBiz.is_active) {
                 casDeleteQuery.eq('is_active', false);
+              } else if (unbindableShared) {
+                // #1790: still live, and still without any channel stamp at DELETE time
+                casDeleteQuery.eq('is_active', true).gt('expires_at', casNowIso)
+                  .or('session_data->>_inbound_channel_id.is.null');
               } else {
                 // Active but expired — require it still be expired at DELETE time
                 casDeleteQuery.eq('is_active', true).lt('expires_at', casNowIso);
@@ -3557,6 +3571,13 @@ export class BotService {
             && actual.id === (_pickerSelection?.id ?? sharedConversation.session?.id)
             && actual.version === (_pickerSelection?.version ?? sharedConversation.session?.version)
             && this.messageSender.enterPlatformDiscovery) {
+            this.messageSender.enterPlatformDiscovery();
+            await this.sendPlatformText(from, guidance);
+          } else if (current.data.version === (_pickerSelection?.conversationVersion ?? sharedConversation.version)
+            && this.messageSender.enterPlatformDiscovery) {
+            // #1790: the selection did not move while this message was handled, so the refusal came from
+            // the chat itself (one the shared number cannot select): answer with the same neutral guidance
+            // instead of silence. When another message moved the selection meanwhile, stay silent as before.
             this.messageSender.enterPlatformDiscovery();
             await this.sendPlatformText(from, guidance);
           }
