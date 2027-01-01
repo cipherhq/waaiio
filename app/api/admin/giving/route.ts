@@ -52,13 +52,17 @@ async function readPaged(table: string, build: () => any, cap = Infinity): Promi
   }
 }
 
-/** Read rows whose `column` is in `ids`, in chunks so the URL stays short. */
-async function readIn(service: Service, table: string, columns: string, column: string, ids: Array<string | null | undefined>): Promise<Row[]> {
+/**
+ * Read rows whose `column` is in `ids`, in chunks so the URL stays short.
+ * `orderBy` must be a unique column of `table` so paging is stable: `id` for
+ * most tables, `code` for countries (which has no `id`, #1721).
+ */
+async function readIn(service: Service, table: string, columns: string, column: string, ids: Array<string | null | undefined>, orderBy = 'id'): Promise<Row[]> {
   const unique = [...new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))];
   const out: Row[] = [];
   for (let i = 0; i < unique.length; i += CHUNK) {
     const chunk = unique.slice(i, i + CHUNK);
-    const { rows } = await readPaged(table, () => service.from(table).select(columns).in(column, chunk).order('id', { ascending: true }));
+    const { rows } = await readPaged(table, () => service.from(table).select(columns).in(column, chunk).order(orderBy, { ascending: true }));
     out.push(...rows);
   }
   return out;
@@ -131,7 +135,7 @@ export async function GET(request: NextRequest) {
       readIn(service, 'profiles', 'id, first_name, last_name, email', 'id', bookings.map(b => b.user_id)),
     ]);
     const businesses = await readIn(service, 'businesses', 'id, name, category, country_code', 'id', [...bookings, ...donations].map(r => r.business_id));
-    const countries = await readIn(service, 'countries', 'code, currency_code', 'code', businesses.map(b => b.country_code));
+    const countries = await readIn(service, 'countries', 'code, currency_code', 'code', businesses.map(b => b.country_code), 'code');
 
     const paymentByBooking = new Map<string, Row>();
     for (const p of bookingPayments) paymentByBooking.set(p.booking_id, pickPayment(paymentByBooking.get(p.booking_id), p));

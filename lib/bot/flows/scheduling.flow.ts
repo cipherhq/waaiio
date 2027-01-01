@@ -1925,6 +1925,7 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         delete ctx.session.session_data._date_page;
+        delete ctx.session.session_data._time_list_page; // a new date's times start on page one (#1730)
         ctx.intelligence.resetAbuse(ctx.from);
         return { valid: true, data: { date: dateStr } };
       },
@@ -2030,18 +2031,20 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         const prefLabel = pref ? ` ${pref}` : '';
-        // WhatsApp list messages support max 10 items per section
-        const displaySlots = availableSlots.slice(0, 10);
         const bizMeta = (ctx.business?.metadata || {}) as Record<string, unknown>;
         const use12hr = bizMeta.time_format !== '24hr'; // default to 12hr
 
-        const items = displaySlots.map(s => ({
+        const timeRows = availableSlots.map(s => ({
           title: formatTime(s.time, use12hr),
           description: maxCapacity > 1 ? `${s.remaining} spot${s.remaining !== 1 ? 's' : ''} left` : undefined,
           postbackText: s.time, // always send 24hr format as postback value
         }));
-        // Add "Change Date" navigation option at the end
-        items.push({ title: getFlowCopy(ctx.copyLang, 'booking.change_date'), description: getFlowCopy(ctx.copyLang, 'booking.change_date_desc'), postbackText: 'change_date' });
+        // WhatsApp lists take 10 rows in all: page the times with the shared pager and
+        // keep "Change Date" on every page (#1730). The pager puts fixed rows first;
+        // "Change Date" stays last, where it has always been.
+        const changeDate = { title: getFlowCopy(ctx.copyLang, 'booking.change_date'), description: getFlowCopy(ctx.copyLang, 'booking.change_date_desc'), postbackText: 'change_date' };
+        const items = bookingListRows(ctx, '_time_list_page', timeRows, [changeDate]).filter(row => row !== changeDate);
+        items.push(changeDate);
 
         // Table bookings whose date was already given skip select_date: show the seat's photos here (#892)
         return [...await seatingGalleryMessages(ctx), {
@@ -2053,6 +2056,10 @@ export const schedulingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        // "More Options" / previous-page rows: show that page of the time list (#1730)
+        const page = await bookingPageSelection(input, ctx, '_time_list_page', this.prompt);
+        if (page) return page;
+
         // Handle "Change Date" navigation
         if (input === 'change_date' || input === 'pick_another_date') {
           return { valid: true, data: { _time_action: 'change_date' } };
@@ -2137,6 +2144,7 @@ export const schedulingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        delete d._time_list_page; // the next time list starts on its first page (#1730)
         if (d._time_action === 'change_date') {
           delete d.date;
           delete d.time; // a time kept after it was taken (#919) is not for the new date

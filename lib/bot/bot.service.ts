@@ -139,6 +139,24 @@ import { resolveFlowMenuSelection } from '@/lib/bot/custom-flow/menu';
 
 const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
 
+/** The recurring engine's own reply when setup cannot continue (lib/payments/recurring-setup.ts). */
+const RECURRING_TAP_FAILED_TEXT = '⚠️ Something went wrong with the recurring setup.\n👉 Please try again.';
+
+/**
+ * The recurring-offer id in a recurring tap, or null. The same taps the #165 interceptor answers:
+ * buttons for all four kinds, and the post-payment menu list row for recurring_setup.
+ */
+function recurringTapIntent(text: string, messageType: string): string | null {
+  const isTap = messageType === 'button' || (messageType === 'list' && text.startsWith('recurring_setup:'));
+  if (!isTap) return null;
+  const parts = text.split(':');
+  if (text.startsWith('recurring_decline:')) return parts[1] || null;
+  if (text.startsWith('recurring_setup:') || text.startsWith('recurring_freq:') || text.startsWith('recurring_consent:')) {
+    return parts[parts.length - 1] || null;
+  }
+  return null;
+}
+
 export class BotService {
   private readonly flowExecutor: FlowExecutor;
   /** #536: the shared pause/repeat check has run for this inbound message. */
@@ -1034,12 +1052,11 @@ export class BotService {
       if (notifiedEntry) {
         const accepted = /^(yes|yep|yeah)$/i.test(text);
         if (accepted) {
-          // Confirm waitlist entry, fetch business name, and find any active session — all in parallel
-          const [, { data: biz }, existingSession] = await Promise.all([
-            this.supabase
-              .from('waitlist_entries')
-              .update({ status: 'confirmed' })
-              .eq('id', notifiedEntry.id),
+          // #1766: the entry stays `notified`. The status CHECK (M020) has no "confirmed"; the old
+          // update to it always failed. markWaitlistConverted (lib/waitlist/auto-notify.ts) looks for
+          // the `notified` entry and marks it `converted` when the booking is paid.
+          // Fetch the business name and find any active session in parallel.
+          const [{ data: biz }, existingSession] = await Promise.all([
             this.supabase
               .from('businesses')
               .select('name, wa_method')
@@ -1724,6 +1741,39 @@ export class BotService {
         }
       }
       if (!_scPreVerified) return;
+    }
+
+    // #1737: a recurring-offer button tapped while the chat has no business. On the shared number the
+    // session goes back to the directory after a payment, so the tap would otherwise be searched as a
+    // business name. The business comes from the offer itself, and only the customer the offer was made
+    // to may use it; any other tap is dropped with no reply and no change.
+    const recurringTapIntentId = !preResolvedBusinessId && !session?.business_id
+      ? recurringTapIntent(text, messageType) : null;
+    if (recurringTapIntentId) {
+      const { data: tapIntent } = await this.supabase.from('recurring_setup_intents')
+        .select('business_id, user_id').eq('id', recurringTapIntentId).maybeSingle();
+      const tapUserId = session?.user_id || (await getProfile())?.id || null;
+      if (!tapIntent?.business_id || !tapUserId || tapIntent.user_id !== tapUserId) {
+        logger.warn('[BOT] Recurring tap without a verified offer for this customer', { intentId: recurringTapIntentId.slice(0, 8) });
+        return;
+      }
+      // The same shop checks as every other business-scoped path: an inactive or messaging-suspended
+      // shop, or one that blocked this customer, gets no recurring setup, silently. A shop that moved
+      // to its own number gets the one fixed moved-shop reply instead, as on every shared-number path.
+      const tapShopRead = await this.supabase.from('businesses')
+        .select('id, name, bot_code, status, messaging_suspended, metadata, wa_method, assigned_channel_id, whatsapp_channel_id')
+        .eq('id', tapIntent.business_id).maybeSingle();
+      const tapShop = tapShopRead.data;
+      if (tapShopRead.error || !tapShop || tapShop.status !== 'active' || tapShop.messaging_suspended
+        || await this.isBlockedByShop(from, tapShop)) return;
+      if (await this.answerMovedShop(from, tapShop as unknown as MovedShop)) return;
+      this.messageSender.bindBusiness?.(tapIntent.business_id);
+      const tapHandled = await this.handleRecurringTap(from, text, tapIntent.business_id, tapUserId,
+        { session_data: session?.session_data ?? {}, business_id: tapIntent.business_id });
+      // The offer is this customer's, so never leave the tap unanswered. Same reply the recurring
+      // engine gives on its own errors (lib/payments/recurring-setup.ts).
+      if (!tapHandled) await this.sendText(from, RECURRING_TAP_FAILED_TEXT);
+      return;
     }
 
     const sharedVoice = this.dedicatedVoiceDelivery && isSharedVoiceDelivery(this.dedicatedVoiceDelivery)
@@ -4849,75 +4899,7 @@ export class BotService {
       text.startsWith('recurring_setup:') || text.startsWith('recurring_decline:') ||
       text.startsWith('recurring_freq:') || text.startsWith('recurring_consent:')
     )) {
-      try {
-        const parts = text.split(':');
-
-        if (text.startsWith('recurring_decline:')) {
-          // Decline: pass user_id to RPC for authorization check
-          const intentId = parts[1];
-          if (intentId) {
-            if (!session.user_id) {
-              await this.sendSessionLocalizedText(from, 'Unable to verify your identity.', session);
-              return;
-            }
-
-            const { data: declineResult, error: declineErr } = await this.supabase.rpc('decline_recurring_offer', {
-              p_intent_id: intentId,
-              p_business_id: session.business_id,
-              p_user_id: session.user_id,
-            });
-            const result = declineResult as Record<string, unknown> | null;
-            if (declineErr || !result?.declined) {
-              const reason = String(result?.reason || declineErr?.message || 'unknown');
-              if (reason === 'expired') {
-                await this.sendSessionLocalizedText(from, 'This recurring offer has expired. Your payment is already confirmed.', session);
-              } else if (reason === 'user_mismatch') {
-                await this.sendSessionLocalizedText(from, 'This offer is for a different account.', session);
-              } else if (reason === 'tenant_mismatch') {
-                await this.sendSessionLocalizedText(from, 'Unable to process this request.', session);
-              } else if (reason?.startsWith('invalid_state_')) {
-                await this.sendSessionLocalizedText(from, 'This offer is no longer available.', session);
-              } else {
-                await this.sendSessionLocalizedText(from, 'Could not decline the offer. Please try again.', session);
-              }
-              return;
-            }
-            await this.sendSessionLocalizedText(from, 'No problem! Your payment is confirmed.', session);
-            return;
-          }
-        } else {
-          // Setup, frequency selection, or consent confirmation
-          // Extract intent ID (always the last colon-separated part)
-          const intentId = parts[parts.length - 1];
-          if (intentId) {
-            const { handleRecurringSetupInteraction } = await import('@/lib/payments/recurring-setup');
-
-            // Resolve sender for CTA buttons
-            let resolvedSender: import('@/lib/channels/message-sender').MessageSender | null = null;
-            try {
-              const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
-              const resolver = new ChannelResolver(this.supabase);
-              const resolved = await resolver.resolveByBusinessId(session.business_id!);
-              if (resolved) resolvedSender = resolved.sender;
-            } catch { /* non-critical */ }
-
-            const result = await handleRecurringSetupInteraction(
-              this.supabase, intentId, session.business_id!,
-              session.user_id, from, text, resolvedSender,
-            );
-
-            if (result.handled) {
-              if (result.message) {
-                await this.sendText(from, result.message);
-              }
-              return;
-            }
-          }
-        }
-      } catch (recurringErr) {
-        logger.error('[BOT] Recurring setup interceptor error (non-fatal):', recurringErr);
-        // Fall through to normal flow
-      }
+      if (await this.handleRecurringTap(from, text, session.business_id, session.user_id, session)) return;
     }
 
     // ── Unified keyword matching (replaces detectIntent + old keyword + quick reply checks) ──
@@ -6068,6 +6050,89 @@ export class BotService {
 
   private async getActiveSession(phone: string): Promise<BotSession | null> {
     return _getActiveSession(this.supabase, phone);
+  }
+
+  /**
+   * #165 recurring taps (recurring_setup / recurring_decline / recurring_freq / recurring_consent) for one business.
+   * Returns true when the tap was answered; false falls through to the normal flow, as before.
+   */
+  private async handleRecurringTap(
+    from: string,
+    text: string,
+    businessId: string,
+    userId: string | null,
+    session: { session_data: Record<string, unknown>; business_id?: string | null },
+  ): Promise<boolean> {
+    try {
+      const parts = text.split(':');
+
+      if (text.startsWith('recurring_decline:')) {
+        // Decline: pass user_id to RPC for authorization check
+        const intentId = parts[1];
+        if (intentId) {
+          if (!userId) {
+            await this.sendSessionLocalizedText(from, 'Unable to verify your identity.', session);
+            return true;
+          }
+
+          const { data: declineResult, error: declineErr } = await this.supabase.rpc('decline_recurring_offer', {
+            p_intent_id: intentId,
+            p_business_id: businessId,
+            p_user_id: userId,
+          });
+          const result = declineResult as Record<string, unknown> | null;
+          if (declineErr || !result?.declined) {
+            const reason = String(result?.reason || declineErr?.message || 'unknown');
+            if (reason === 'expired') {
+              await this.sendSessionLocalizedText(from, 'This recurring offer has expired. Your payment is already confirmed.', session);
+            } else if (reason === 'user_mismatch') {
+              await this.sendSessionLocalizedText(from, 'This offer is for a different account.', session);
+            } else if (reason === 'tenant_mismatch') {
+              await this.sendSessionLocalizedText(from, 'Unable to process this request.', session);
+            } else if (reason?.startsWith('invalid_state_')) {
+              await this.sendSessionLocalizedText(from, 'This offer is no longer available.', session);
+            } else {
+              await this.sendSessionLocalizedText(from, 'Could not decline the offer. Please try again.', session);
+            }
+            return true;
+          }
+          await this.sendSessionLocalizedText(from, 'No problem! Your payment is confirmed.', session);
+          return true;
+        }
+      } else {
+        // Setup, frequency selection, or consent confirmation
+        // Extract intent ID (always the last colon-separated part)
+        const intentId = parts[parts.length - 1];
+        if (intentId) {
+          const { handleRecurringSetupInteraction } = await import('@/lib/payments/recurring-setup');
+
+          // Resolve sender for CTA buttons
+          let resolvedSender: import('@/lib/channels/message-sender').MessageSender | null = null;
+          try {
+            const { ChannelResolver } = await import('@/lib/channels/channel-resolver');
+            const resolver = new ChannelResolver(this.supabase);
+            const resolved = await resolver.resolveByBusinessId(businessId);
+            if (resolved) resolvedSender = resolved.sender;
+          } catch { /* non-critical */ }
+
+          const result = await handleRecurringSetupInteraction(
+            this.supabase, intentId, businessId,
+            userId, from, text, resolvedSender,
+          );
+
+          if (result.handled) {
+            if (result.message) {
+              await this.sendText(from, result.message);
+            }
+            return true;
+          }
+        }
+      }
+    } catch (recurringErr) {
+      logger.error('[BOT] Recurring setup interceptor error (non-fatal):', recurringErr);
+      // Fall through to normal flow
+    }
+    return false;
   }
 
   private async deactivateSession(sessionId: string): Promise<void> {
