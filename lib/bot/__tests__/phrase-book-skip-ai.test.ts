@@ -44,17 +44,15 @@ describe('isPhraseBookText', () => {
     expect(isPhraseBookText('pcm', `${getFlowCopy('pcm', 'nav.cancel_retry')}\n\n${getFlowCopy('pcm', 'menu.what_to_do')}`)).toBe(true);
   });
 
-  it('never treats a filled-in template, or English copy Pidgin words differently, as Pidgin', () => {
+  it('never treats a filled-in template as Pidgin; certified English-kept copy is Pidgin (#1713)', () => {
     // Templates are not matched at all (reviewers' P1: "Welcome to {businessName}! {emoji}"
     // would otherwise accept any "Welcome to X! ..." merchant greeting).
     expect(isPhraseBookText('pcm', fillFlowCopy('pcm', 'ordering.welcome', { businessName: 'Mama Put', emoji: '🍲' }))).toBe(false);
-    // #1713: English copy counts only when the certified Pidgin copy keeps it word for
-    // word for every key that uses it (menu.title does). English copy that Pidgin words
-    // differently could still be an English sentence and goes to the AI.
+    // #1713: English-identical copy counts only when the certified Pidgin copy keeps it
+    // word for word for every key that uses it (menu.title does). The negative case is in
+    // pcm-phrasebook-english-kept-1713.test.ts.
     expect(COPY.pcm['menu.title']).toBe(COPY.en['menu.title']);
     expect(isPhraseBookText('pcm', COPY.pcm['menu.title'])).toBe(true);
-    expect(COPY.pcm['cap.chat']).not.toBe(COPY.en['cap.chat']);
-    expect(isPhraseBookText('pcm', COPY.en['cap.chat'])).toBe(false);
   });
 
   it.each([
@@ -147,8 +145,7 @@ describe('Pidgin capability menu', () => {
     Object.assign(menu, { footer: getFlowCopy('pcm', 'nav.footer') });
     const sent = await localizeMessage(menu, 'pcm', tCtx('pcm'));
     // Before this change: 8 AI calls (every label, the business name, the body, the footer).
-    // Now only labels whose Pidgin copy is identical to English might still go to the AI
-    // (#1713: certified English-kept labels no longer do).
+    // Now only labels whose Pidgin copy is identical to English still go to the AI.
     const asked = aiCreate.mock.calls.map((c: any) => c[0].messages[0].content as string);
     expect(asked.length).toBeLessThan(8);
     const englishCopy = new Set(Object.values(COPY.en));

@@ -134,3 +134,31 @@ describe('#1713 send path', () => {
     expect(asked).not.toContain('More Options →');
   });
 });
+
+describe('#1713 negative: a paragraph one key keeps but another rewrites still goes to the AI', () => {
+  // No real entry is like this today, so two test-only keys are added to a fresh copy
+  // of the module before its phrase-book set is built.
+  it('is not phrase-book text and is sent to the AI; a paragraph every key keeps is not', async () => {
+    vi.resetModules();
+    const fl = await import('../flows/flow-localization');
+    const tr = await import('../translate');
+    const COPY = fl._FLOW_COPY_FOR_TESTS as Record<string, Record<string, string>>;
+    const shared = 'Zz test line kept by one key only';
+    const allKept = 'Zz test line kept by every key';
+    COPY.en['zz.test.kept'] = shared;
+    COPY.pcm['zz.test.kept'] = shared;
+    COPY.en['zz.test.rewritten'] = shared;
+    COPY.pcm['zz.test.rewritten'] = 'Zz test line for Pidgin';
+    COPY.en['zz.test.all_kept'] = allKept;
+    COPY.pcm['zz.test.all_kept'] = allKept;
+    try {
+      expect(fl.isPhraseBookText('pcm', shared)).toBe(false);
+      expect(fl.isPhraseBookText('pcm', allKept)).toBe(true);
+      await tr.translateBotResponse(shared, 'pcm', tCtx('pcm'));
+      expect(aiCreate).toHaveBeenCalledTimes(1);
+      expect(aiCreate.mock.calls[0][0].messages[0].content).toBe(shared);
+    } finally {
+      for (const k of ['zz.test.kept', 'zz.test.rewritten', 'zz.test.all_kept']) { delete COPY.en[k]; delete COPY.pcm[k]; }
+    }
+  }, 60_000);
+});
