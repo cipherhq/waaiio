@@ -120,13 +120,15 @@ export async function POST(request: NextRequest) {
 
     // #1710: put a claimed entry back to waiting when nothing reached the customer. Tried twice;
     // if it still fails the entry stays marked notified with no message sent, so log it to fix by hand.
+    // 'expired' too: a "no" typed while the send was in flight (bot.service.ts yes/no handler) declined
+    // an invitation that never arrived, so the customer keeps their place.
     const release = async (id: string, claimedAt: string) => {
       for (let attempt = 0; attempt < 2; attempt++) {
         const { error } = await supabase
           .from('waitlist_entries')
           .update({ status: 'waiting', notified_at: null, updated_at: new Date().toISOString() })
           .eq('id', id)
-          .eq('status', 'notified')
+          .in('status', ['notified', 'expired'])
           .eq('notified_at', claimedAt);
         if (!error) return;
       }

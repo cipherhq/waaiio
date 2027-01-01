@@ -92,6 +92,15 @@ describe('#1710 waitlist Notify claims the entry before sending', () => {
     expect((h.db.tables.waitlist_entries as Array<{ notified_at: unknown }>)[0].notified_at).toBeNull();
   });
 
+  it('a "no" reply during a send that then reaches no one still puts the entry back to waiting', async () => {
+    // The bot's yes/no handler sees the claimed (notified) entry and marks it expired before the send fails.
+    h.failTo.add('2348000000001');
+    h.onSend = () => { (h.db.tables.waitlist_entries as Array<{ id: string; status: string }>)[0].status = 'expired'; };
+    const { body } = await notify({ entryId: 'w1' });
+    expect(body.notified_count).toBe(0);
+    expect(statuses().w1).toBe('waiting');
+  });
+
   it('bulk: unreachable first customer goes back to waiting, the next is told', async () => {
     h.failTo.add('2348000000001');
     const { body } = await notify({ count: 1 });
@@ -145,7 +154,7 @@ describe('#1710 waitlist Notify: a put-back that fails', () => {
         if (row.status === 'waiting' && left > 0) {
           left--;
           const failed: Record<string, unknown> = {};
-          for (const m of ['eq', 'select']) failed[m] = () => failed;
+          for (const m of ['eq', 'in', 'select']) failed[m] = () => failed;
           failed.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'write failed' } }).then(r);
           return failed;
         }
