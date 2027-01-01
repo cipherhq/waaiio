@@ -1,20 +1,9 @@
-# Graphify hosted index scope (#1421, #1424, #1425; widened 2026-12-31).
-# The free plan caps the graph at 25,000 nodes. Test and spec files are
-# left out of the hosted graph so runtime code, migrations and SQL fit.
-# This changes only what Graphify indexes: every test still runs in CI,
-# and Serena and grep still see the tests.
-**/__tests__/**
-**/*.test.ts
-**/*.test.tsx
-**/*.test.js
-**/*.test.mjs
-**/*.spec.ts
-**/*.spec.tsx
-**/*.spec.js
-/e2e/
-/tests/
-# Non-runtime folders (agent skill fixtures, synthetic test harness, code
-# samples inside docs).
+# Graphify hosted index scope (#1421, #1424, #1425; #1745; tests restored 2027-01-01).
+# Graphify Pro has no node cap, so test files are indexed again. Graphify can
+# then answer which tests cover a change (graphify_tests_for). Owner decision
+# 2027-01-01.
+# Non-runtime folders stay out (agent skill fixtures, synthetic test harness,
+# code samples inside docs).
 /.agents/
 /synthetic-e2e/
 /docs/
