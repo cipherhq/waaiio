@@ -4,6 +4,9 @@
  * yes/no handler writes must be one the CHECK allows. The mock table refuses any other value,
  * as Postgres does. Real BotService.handleMessage().
  */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+vi.mock('@/lib/countries', () => ({ loadCountries: vi.fn().mockResolvedValue([]), getCountry: vi.fn(), getCountryList: vi.fn().mockReturnValue([]), isValidCountryCode: vi.fn().mockReturnValue(true), getDialingCodeMap: vi.fn().mockReturnValue({}) }));
 vi.mock('@/lib/rate-limit', () => ({ checkRateLimitAsync: vi.fn().mockResolvedValue({ allowed: true, remaining: 10 }) }));
 vi.mock('@/lib/platformSettings', () => ({ loadPlatformSettings: vi.fn().mockResolvedValue({ bot_rate_limit_per_minute: 30, abuse_cooldown_soft_minutes: 5, abuse_cooldown_hard_minutes: 30, conversation_limits: { free: 200, growth: 1000, business: 5000 } }) }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
@@ -197,7 +200,9 @@ function makeBot() {
   return { bot, supabase, cloud };
 }
 
-describe('#1766 waitlist yes/no writes only statuses the CHECK allows', () => {
+// The first handleMessage lazily loads the bot's flow modules; on a cold, busy CI runner that alone
+// passed the 5s default (warm local caches hide it). Same budget as transaction-followups.test.ts.
+describe('#1766 waitlist yes/no writes only statuses the CHECK allows', { timeout: 60_000 }, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAssertMessagingAllowed.mockResolvedValue(undefined);
