@@ -1756,6 +1756,15 @@ describe('#1790: a live chat the shared number cannot select', () => {
       .toEqual([{ is_active: true, session_data: {} }]);
   });
 
+  it('held by an unresolved staff chat: it is kept, and the staff chat still points at it', async () => {
+    const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
+    await q(`INSERT INTO chat_conversations (business_id, customer_phone, customer_name, status, bot_session_id, last_message_at)
+      VALUES ($1, $2, 'Ada', 'open', $3, now())`, [shop.id, `+${from}`, old]);
+    await text(SHARED, from, shop.code);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: {} }]);
+    expect(await one<string>('SELECT bot_session_id::text FROM chat_conversations WHERE business_id = $1', [shop.id])).toBe(old);
+  });
+
   it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before gets the guidance, not silence', async () => {
     const shop = await makeShop(), other = await makeShop(), from = customer();
     await text(SHARED, from, other.code); // the shared number's selection is another shop

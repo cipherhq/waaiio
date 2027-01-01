@@ -3392,11 +3392,19 @@ export class BotService {
             // this channel. A live row with no channel stamp at all (written by a path that does not stamp
             // it) can never be selected, so resuming it leaves the customer stuck: free it instead, but only
             // when no order, booking, reservation or active custom flow is linked to it (the same check
-            // that retires legacy account sessions). A row with linked work is resumed as before, and so is
-            // a row stamped with another number: that is a real chat there, and it is never ended here.
+            // that retires legacy account sessions), and no unresolved staff chat holds it. A row with linked
+            // work or an open staff chat is resumed as before, and so is a row stamped with another number:
+            // that is a real chat there, and it is never ended here.
+            const noOpenStaffChat = async () => {
+              const { count, error } = await this.supabase.from('chat_conversations')
+                .select('id', { count: 'exact', head: true })
+                .eq('bot_session_id', existingBiz.id).in('status', ['open', 'pending']);
+              return !error && count === 0;
+            };
             const unbindableShared = existingLive && !!sharedConversation
               && existingBiz.session_data?._inbound_channel_id == null
-              && await sessionHasNoLinkedWork(this.supabase, existingBiz.id, businessId, from);
+              && await sessionHasNoLinkedWork(this.supabase, existingBiz.id, businessId, from)
+              && await noOpenStaffChat();
             if (existingLive && !unbindableShared) {
               // Active and not expired — concurrently created. Resume it.
               session = existingBiz;
