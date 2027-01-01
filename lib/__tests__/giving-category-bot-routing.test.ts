@@ -368,7 +368,7 @@ describe('authenticated friendly giving entry', () => {
 
 describe('friendly action dispatch through the existing flow executor', () => {
   const actions = [
-    ['scheduling', 'book a service with', 'select_service'], ['ordering', 'place an order with', 'browse_catalog'],
+    ['scheduling', 'book a service with', 'select_location'], ['ordering', 'place an order with', 'browse_catalog'],
     ['payment', 'make a payment to', 'select_category'], ['ticketing', 'buy tickets from', 'select_event'],
     ['crowdfunding', 'support a fundraiser at', 'select_campaign'], ['queue', 'join the queue at', 'queue_start'],
     ['waitlist', 'join the waitlist at', 'waitlist_join'], ['giving', 'give to', 'select_category'], ['chat', 'chat with', 'chat_start'],

@@ -54,7 +54,7 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({
   from(table: string) {
     let columns = '';
     const q: Record<string, any> = {};
-    for (const method of ['eq', 'in', 'is']) q[method] = () => q;
+    for (const method of ['eq', 'in', 'is', 'not', 'order', 'range']) q[method] = () => q;
     q.select = (value: string) => { columns = value; return q; };
     const result = () => ({ data: table === 'businesses' ? (f.owns ? { id: 'b1', country_code: 'NG', payout_mode: f.mode } : null)
       // direct_split still reads its own totals; platform_managed reads none of these (one sum).

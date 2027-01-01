@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
+import { getBalance } from '@/lib/growth/credit-service';
 
 interface GrowthMetrics {
   totalContacts: number;
@@ -43,64 +44,131 @@ export default function GrowthOverviewPage() {
   });
   const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Only the latest load may write state, so a slow load for a previous business
+  // can't overwrite the current one.
+  const loadSeq = useRef(0);
 
+  // Owner decision 2027-01-01 (#1720, option A):
+  //   Eligible     = contacts whose latest WhatsApp-marketing consent is granted
+  //                  and unexpired (verifyConsent's rule) and who are not opted out;
+  //   Need Consent = every other contact who is not opted out;
+  //   Credits      = getBalance().available;
+  //   Recent activity = the latest imports and campaigns.
+  // "Opted out" is an active messaging_opt_outs row (resubscribed_at IS NULL) on the
+  // whatsapp or all channel, as in ruleOptOutState. Global rows (business_id NULL)
+  // are not readable by the shop owner (237 owners_read), so only this business's
+  // rows count here. Phones are compared by digits: opt-outs and consents are
+  // stored with a leading +, imported contacts as imported.
+  // Any failed read shows an error, never zeros.
   const loadData = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
+    const PAGE = 1000;
+    const digits = (phone: unknown) => String(phone ?? '').replace(/\D/g, '');
+    async function readAll<T>(build: () => any): Promise<T[]> {
+      const rows: T[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await build().range(from, from + PAGE - 1);
+        if (error) throw error;
+        rows.push(...((data || []) as T[]));
+        if (!data || data.length < PAGE) return rows;
+      }
+    }
 
-    const [
-      contactsRes,
-      eligibleRes,
-      noConsentRes,
-      optOutRes,
-      creditsRes,
-      activityRes,
-    ] = await Promise.all([
-      // Total contacts
-      supabase
-        .from('growth_contacts')
-        .select('*', { count: 'exact', head: true })
-        .eq('business_id', business.id),
-      // WhatsApp eligible
-      supabase
-        .from('growth_contacts')
-        .select('*', { count: 'exact', head: true })
-        .eq('business_id', business.id)
-        .in('eligibility', ['template_eligible', 'service_window']),
-      // Need consent (no consent)
-      supabase
-        .from('growth_contacts')
-        .select('*', { count: 'exact', head: true })
-        .eq('business_id', business.id)
-        .eq('has_consent', false),
-      // Opted out
-      supabase
-        .from('messaging_opt_outs')
-        .select('*', { count: 'exact', head: true })
-        .eq('business_id', business.id),
-      // Credits
-      supabase
-        .from('growth_credits')
-        .select('balance')
-        .eq('business_id', business.id)
-        .limit(1)
-        .maybeSingle(),
-      // Recent activity
-      supabase
-        .from('growth_activity')
-        .select('id, type, description, created_at')
-        .eq('business_id', business.id)
-        .order('created_at', { ascending: false })
-        .limit(10),
-    ]);
+    try {
+      const [contactsRes, optOutRes, contacts, consents, activeOptOuts, importsRes, campaignsRes, credits] = await Promise.all([
+        // Imported contacts
+        supabase
+          .from('growth_contacts')
+          .select('*', { count: 'exact', head: true })
+          .eq('business_id', business.id),
+        // Opted out: the same rule as the Eligible count (ruleOptOutState):
+        // active (resubscribed_at IS NULL) on the whatsapp or all channel.
+        supabase
+          .from('messaging_opt_outs')
+          .select('*', { count: 'exact', head: true })
+          .eq('business_id', business.id)
+          .in('channel', ['whatsapp', 'all'])
+          .is('resubscribed_at', null),
+        readAll<{ id: string; phone: string }>(() => supabase
+          .from('growth_contacts')
+          .select('id, phone')
+          .eq('business_id', business.id)
+          .order('id', { ascending: true })),
+        // Newest first, so the first row per phone is that phone's latest consent.
+        readAll<{ id: string; phone: string; status: string | null; expires_at: string | null }>(() => supabase
+          .from('customer_consents')
+          .select('id, phone, status, expires_at')
+          .eq('business_id', business.id)
+          .eq('channel', 'whatsapp')
+          .eq('purpose', 'marketing')
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })),
+        readAll<{ id: string; phone: string }>(() => supabase
+          .from('messaging_opt_outs')
+          .select('id, phone')
+          .eq('business_id', business.id)
+          .in('channel', ['whatsapp', 'all'])
+          .is('resubscribed_at', null)
+          .order('id', { ascending: true })),
+        supabase
+          .from('growth_imports')
+          .select('id, filename, created_at')
+          .eq('business_id', business.id)
+          .order('created_at', { ascending: false })
+          .limit(10),
+        supabase
+          .from('growth_campaigns')
+          .select('id, name, created_at')
+          .eq('business_id', business.id)
+          .order('created_at', { ascending: false })
+          .limit(10),
+        getBalance(supabase, business.id),
+      ]);
+      for (const res of [contactsRes, optOutRes, importsRes, campaignsRes]) {
+        if (res.error) throw res.error;
+      }
+      if (seq !== loadSeq.current) return;
 
-    setMetrics({
-      totalContacts: contactsRes.count ?? 0,
-      whatsappEligible: eligibleRes.count ?? 0,
-      needConsent: noConsentRes.count ?? 0,
-      optedOut: optOutRes.count ?? 0,
-      creditsAvailable: creditsRes.data?.balance ?? 0,
-    });
-    setRecentActivity((activityRes.data as RecentActivity[]) || []);
+      const now = Date.now();
+      const latestConsent = new Map<string, { status: string | null; expires_at: string | null }>();
+      for (const c of consents) {
+        const key = digits(c.phone);
+        if (key && !latestConsent.has(key)) latestConsent.set(key, c);
+      }
+      const optedOut = new Set(activeOptOuts.map(o => digits(o.phone)));
+      let whatsappEligible = 0;
+      let needConsent = 0;
+      for (const contact of contacts) {
+        const key = digits(contact.phone);
+        if (optedOut.has(key)) continue;
+        const consent = latestConsent.get(key);
+        const granted = consent?.status === 'granted' && !(consent.expires_at && new Date(consent.expires_at).getTime() < now);
+        if (granted) whatsappEligible++;
+        else needConsent++;
+      }
+
+      setMetrics({
+        totalContacts: contactsRes.count ?? 0,
+        whatsappEligible,
+        needConsent,
+        optedOut: optOutRes.count ?? 0,
+        creditsAvailable: credits.available,
+      });
+      setRecentActivity([
+        ...((importsRes.data || []) as Array<{ id: string; filename: string | null; created_at: string }>).map(i => ({
+          id: `import-${i.id}`, type: 'Import', description: i.filename || 'Contacts', created_at: i.created_at,
+        })),
+        ...((campaignsRes.data || []) as Array<{ id: string; name: string; created_at: string }>).map(c => ({
+          id: `campaign-${c.id}`, type: 'Campaign', description: c.name, created_at: c.created_at,
+        })),
+      ].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 10));
+      setLoadError(null);
+    } catch {
+      if (seq !== loadSeq.current) return;
+      setLoadError('Failed to load');
+    }
     setLoading(false);
   }, [business.id, supabase]);
 
@@ -139,7 +207,11 @@ export default function GrowthOverviewPage() {
         </div>
       )}
 
-      {!loading && (
+      {!loading && loadError && (
+        <p role="alert" className="mb-6 rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError} <button onClick={loadData} className="underline">Try again</button></p>
+      )}
+
+      {!loading && !loadError && (
         <>
           {/* Metric cards */}
           <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">

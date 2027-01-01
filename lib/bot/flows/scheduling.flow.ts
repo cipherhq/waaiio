@@ -764,6 +764,9 @@ export const schedulingFlow: FlowDefinition = {
     // ── Select Location (multi-location businesses) ──
     {
       id: 'select_location',
+      // "Back" from the service picker re-shows this list; the next reply is a
+      // new choice, not a skip on the saved location_id (#1731).
+      reshowAfterBack: () => true,
       async skipIf(ctx: FlowContext) {
         if (!ctx.business) return true;
         // Already selected via NL or previous step
@@ -797,7 +800,10 @@ export const schedulingFlow: FlowDefinition = {
           .select('id, name, address')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
-          .order('is_primary', { ascending: false });
+          .order('is_primary', { ascending: false })
+          // Fixed order within the primary/other groups, so list pages never repeat or skip a location (#1731)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true });
 
         if (!locations || locations.length === 0) {
           return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'booking.no_locations') }];
@@ -808,14 +814,17 @@ export const schedulingFlow: FlowDefinition = {
           title: getFlowCopy(ctx.copyLang, 'booking.locations_title'),
           body: getFlowCopy(ctx.copyLang, 'booking.locations_body'),
           buttonLabel: getFlowCopy(ctx.copyLang, 'booking.choose_location'),
-          items: locations.map(l => ({
+          // Ten rows per page, with More/Previous, so every active location is reachable (#1731)
+          items: bookingListRows(ctx, '_location_list_page', locations.map(l => ({
             title: truncTitle(l.name, 24),
             description: (l.address || '').slice(0, 72),
             postbackText: l.id,
-          })),
+          }))),
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        const page = await bookingPageSelection(input, ctx, '_location_list_page', this.prompt);
+        if (page) return page;
         // First try exact ID match (list postback)
         const { data: location } = await ctx.supabase
           .from('business_locations')
@@ -838,7 +847,10 @@ export const schedulingFlow: FlowDefinition = {
           .select('id, name')
           .eq('business_id', ctx.business!.id)
           .eq('is_active', true)
-          .order('is_primary', { ascending: false });
+          .order('is_primary', { ascending: false })
+          // Fixed order within the primary/other groups, so list pages never repeat or skip a location (#1731)
+          .order('name', { ascending: true })
+          .order('id', { ascending: true });
 
         if (allLocations && allLocations.length > 0) {
           const lower = input.trim().toLowerCase();
@@ -859,7 +871,10 @@ export const schedulingFlow: FlowDefinition = {
 
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'booking.location_not_found') };
       },
-      async next() { return 'select_service'; },
+      async next(ctx: FlowContext) {
+        delete ctx.session.session_data._location_list_page;
+        return 'select_service';
+      },
     },
 
     // ── Select Service ──
@@ -1925,6 +1940,7 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         delete ctx.session.session_data._date_page;
+        delete ctx.session.session_data._time_list_page; // a new date's times start on page one (#1730)
         ctx.intelligence.resetAbuse(ctx.from);
         return { valid: true, data: { date: dateStr } };
       },
@@ -2030,18 +2046,20 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         const prefLabel = pref ? ` ${pref}` : '';
-        // WhatsApp list messages support max 10 items per section
-        const displaySlots = availableSlots.slice(0, 10);
         const bizMeta = (ctx.business?.metadata || {}) as Record<string, unknown>;
         const use12hr = bizMeta.time_format !== '24hr'; // default to 12hr
 
-        const items = displaySlots.map(s => ({
+        const timeRows = availableSlots.map(s => ({
           title: formatTime(s.time, use12hr),
           description: maxCapacity > 1 ? `${s.remaining} spot${s.remaining !== 1 ? 's' : ''} left` : undefined,
           postbackText: s.time, // always send 24hr format as postback value
         }));
-        // Add "Change Date" navigation option at the end
-        items.push({ title: getFlowCopy(ctx.copyLang, 'booking.change_date'), description: getFlowCopy(ctx.copyLang, 'booking.change_date_desc'), postbackText: 'change_date' });
+        // WhatsApp lists take 10 rows in all: page the times with the shared pager and
+        // keep "Change Date" on every page (#1730). The pager puts fixed rows first;
+        // "Change Date" stays last, where it has always been.
+        const changeDate = { title: getFlowCopy(ctx.copyLang, 'booking.change_date'), description: getFlowCopy(ctx.copyLang, 'booking.change_date_desc'), postbackText: 'change_date' };
+        const items = bookingListRows(ctx, '_time_list_page', timeRows, [changeDate]).filter(row => row !== changeDate);
+        items.push(changeDate);
 
         // Table bookings whose date was already given skip select_date: show the seat's photos here (#892)
         return [...await seatingGalleryMessages(ctx), {
@@ -2053,6 +2071,10 @@ export const schedulingFlow: FlowDefinition = {
         }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
+        // "More Options" / previous-page rows: show that page of the time list (#1730)
+        const page = await bookingPageSelection(input, ctx, '_time_list_page', this.prompt);
+        if (page) return page;
+
         // Handle "Change Date" navigation
         if (input === 'change_date' || input === 'pick_another_date') {
           return { valid: true, data: { _time_action: 'change_date' } };
@@ -2137,6 +2159,7 @@ export const schedulingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
+        delete d._time_list_page; // the next time list starts on its first page (#1730)
         if (d._time_action === 'change_date') {
           delete d.date;
           delete d.time; // a time kept after it was taken (#919) is not for the new date
@@ -4615,6 +4638,10 @@ export const schedulingFlow: FlowDefinition = {
         if (input === 'chat_with_biz') {
           return { valid: true, data: { _chat_with_biz: true } };
         }
+        // "Join Waitlist" on the class-full offer: the same key select_date sets (#1778)
+        if (input === 'wl_join') {
+          return { valid: true, data: { _join_waitlist: true } };
+        }
         if (input === 'cancel_booking' || input === 'go_back') {
           // Cancel only if booking is still pending/unpaid — CAS-style guard
           // prevents overwriting a booking that Payment Authority already confirmed.
@@ -4663,6 +4690,8 @@ export const schedulingFlow: FlowDefinition = {
         }
         // Cancelled booking — end flow
         if (d._action === 'cancel') return 'select_capability';
+        // Class full → "Join Waitlist" (#1778), as select_date.next does
+        if (d._join_waitlist) return 'waitlist_join';
         // After accepting/cancelling terms via fallback T&C gate, re-enter to proceed.
         // _terms_loop_consumed prevents infinite loop (matches ticketing/payment/ordering/reservation).
         if (d._terms_accepted || d._terms_cancelled) {

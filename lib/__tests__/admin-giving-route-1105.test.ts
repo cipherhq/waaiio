@@ -148,6 +148,29 @@ describe('GET /api/admin/giving', () => {
     expect(records.find((r: { id: string }) => r.id === 'bk-gbp')).toMatchObject({ refunded_amount: 0 });
   });
 
+  it('#1721: reads countries ordered by code, because countries has no id column', async () => {
+    m.role = 'admin';
+    // Like PostgREST, ordering by a column the table does not have is an error.
+    const from = m.db.from.bind(m.db);
+    const ordered: string[] = [];
+    m.db.from = (t: string) => {
+      const q = from(t);
+      if (t !== 'countries') return q;
+      const order = q.order.bind(q);
+      q.order = (c: string, o?: { ascending?: boolean }) => {
+        ordered.push(c);
+        if (c !== 'code') m.db.failReads.add('countries');
+        return order(c, o);
+      };
+      return q;
+    };
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(ordered).toEqual(['code']);
+    const { records } = await res.json();
+    expect(records.find((r: { id: string }) => r.id === 'bk-refunded')).toMatchObject({ currency: 'GBP' });
+  });
+
   it.each(['services', 'bookings', 'campaign_donations', 'payments', 'businesses', 'countries', 'profiles', 'campaigns'])(
     'a failed %s read is an error, not an empty list',
     async table => {

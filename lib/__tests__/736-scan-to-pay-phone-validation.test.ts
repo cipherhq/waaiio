@@ -122,6 +122,15 @@ beforeEach(async () => {
   vi.doMock('@/lib/observability', () => ({
     observeProvider: (_context: unknown, work: () => unknown) => work(),
   }));
+  // #1760 S1: the route now resolves routing first; these guards run on a Waaiio-owned shop.
+  vi.doMock('@/lib/payments/resolve-stripe-routing', () => ({
+    resolvePaymentRoutingAuthority: async () => ({
+      classification: 'platform', compatible: true, paymentOrigin: 'platform', stripeAccountId: null,
+      platformFeeAmount: 0, providerConnectionId: null, payoutAccountId: null, isByo: false,
+      connectAccountId: null, subaccountCode: null, byoSecretKey: null, byoPlatformSubaccount: null,
+      byoBusinessId: null, squareMerchantId: null, squareAccessToken: null, feeBasis: null,
+    }),
+  }));
   vi.doMock('@/lib/payments/gateway-resolver', () => ({
     resolveBusinessGateway: async () => ({ gateway: provider, currency: provider === 'stripe' ? 'USD' : 'NGN' }),
   }));
