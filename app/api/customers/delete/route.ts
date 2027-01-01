@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logAudit } from '@/lib/audit/log';
 import { logger } from '@/lib/logger';
+import { scanToPayConfirmationInFlight } from '@/lib/customers/scan-to-pay-in-flight';
 import * as crypto from 'crypto';
 
 export const runtime = 'nodejs';
@@ -71,6 +72,23 @@ export async function POST(request: NextRequest) {
     if (openOrders && openOrders.length > 0) {
       return NextResponse.json(
         { error: "Finish or cancel this customer's open orders first." },
+        { status: 409 },
+      );
+    }
+
+    // #1764 (Owner 2027-01-01, "Ask to wait"): refuse, before anything changes, while one of this
+    // customer's Scan to Pay payments here is still being confirmed. Clearing its email then would
+    // break the confirmation's retries. The shop tries again once it has been sent.
+    let s2pInFlight: boolean;
+    try {
+      s2pInFlight = await scanToPayConfirmationInFlight(service, businessId!, customerPhone.replace(/\D/g, ''));
+    } catch (inFlightError) {
+      logger.error('[CUSTOMER-DELETE] Scan to Pay confirmation check failed:', inFlightError);
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+    if (s2pInFlight) {
+      return NextResponse.json(
+        { error: 'A payment from this customer is still being confirmed. Try again in a few minutes.' },
         { status: 409 },
       );
     }

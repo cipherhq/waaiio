@@ -1,6 +1,6 @@
 ## 2027-01-01 — Customer delete clears Scan to Pay contact details (#1764)
 
-**Owner decision:** 2027-01-01, "Clear on request" (recorded on #1764).
+**Owner decisions:** 2027-01-01, "Clear on request" (recorded on #1764), and 2027-01-01, "Ask to wait" (recorded on #1780).
 
 **What changed:** when a shop deletes a customer, the customer's name, phone and email are also removed from that shop's Scan to Pay payments. Matching is by the exact phone digits, with at most one leading "+" removed; there is no partial match. Amounts, references, status, gateway fields, every other metadata key and the fee records stay, and so do the payout and revenue figures. Nothing is cleared automatically over time.
 
@@ -8,10 +8,12 @@
 - `supabase/migrations/722_scan_to_pay_contact_erase.sql` (new): `public.svc_erase_scan_to_pay_contacts(uuid, text)`. It is SECURITY INVOKER with an empty search_path, service_role only, and removes the three keys in one UPDATE. Rollback: `docs/ops/722-scan-to-pay-contact-erase-rollback.sql`.
 - `app/api/customers/delete/route.ts`: calls it after bookings, adds a `scan_to_pay_payments` count, and returns 500 if it fails.
 - Tests:
-  - `lib/__tests__/scan-to-pay-contact-erase-722-db.test.ts` (real PostgreSQL, its own CI step, 6 tests);
-  - `lib/__tests__/customer-delete-order-fields.test.ts` (route, 3 new tests);
+  - `lib/__tests__/scan-to-pay-contact-erase-722-db.test.ts` (real PostgreSQL, its own CI step, 10 tests: 6 for the erase and 4 for the wait check);
+  - `lib/__tests__/customer-delete-order-fields.test.ts` (route, 7 new tests);
   - `lib/__tests__/scan-to-pay-fee-settlement-db.test.ts` (1 new test: erase a pending payment, then finalize it; critical success and one fee row; CI count 26 to 27).
 - Also `.github/workflows/ci.yml` and `scripts/ci-main-app-tests.sh`.
+
+**Ask to wait:** while one of this customer's Scan to Pay payments at the shop is still being confirmed (it has a confirmation manifest but no `confirmation_sent_at` and no terminal reason), the delete is refused before anything changes. The message is: "A payment from this customer is still being confirmed. Try again in a few minutes." Clearing the email at that moment would break the confirmation's retries. The check is in `lib/customers/scan-to-pay-in-flight.ts` (new).
 
 **What it affects:** the customer delete action on the dashboard Customers page.
 

@@ -10,6 +10,10 @@
  *   (exact match only);
  * - a second run changes nothing; a bad phone is refused; anon and authenticated can't call it;
  * - the function attributes, owner and exact ACL, and the rollback (drop, then re-apply).
+ * - the "Ask to wait" check (Owner 2027-01-01) that the route runs first: true only while one of this
+ *   customer's Scan to Pay payments at this shop has a confirmation manifest and neither
+ *   confirmation_sent_at nor a terminal reason; false once sent, once ended, with no manifest, and
+ *   for another shop, another customer or a non-Scan-to-Pay payment.
  * Erasing a pending payment and then finalizing it is proven in scan-to-pay-fee-settlement-db.test.ts.
  *
  * Fails, never skips, without a disposable local database:
@@ -20,6 +24,8 @@ import { randomUUID } from 'crypto';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool, q, as, user, shop } from './fixtures/late-payment-world';
+import { supabaseOverPg } from './helpers/supabase-over-pg';
+import { scanToPayConfirmationInFlight } from '@/lib/customers/scan-to-pay-in-flight';
 
 if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.TEST_DATABASE_URL || 'x://none').hostname)) {
   throw new Error('Disposable local PostgreSQL required');
@@ -147,6 +153,49 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
     // The owner is the role that applied the migration (this connection's role; postgres in CI).
     const migrator = (await q(`SELECT current_user AS u`))[0].u as string;
     expect(d).toEqual({ prosecdef: false, proconfig: ['search_path=""'], owner: migrator, acl: [`${migrator}:EXECUTE`, 'service_role:EXECUTE'].sort() });
+  });
+
+  describe('"Ask to wait": a confirmation in flight (Owner 2027-01-01)', () => {
+    const inFlight = (biz: string, digits: string) => scanToPayConfirmationInFlight(supabaseOverPg(pool), biz, digits);
+    const manifest = (paymentId: string) => q(`INSERT INTO public.payment_terminal_manifests (payment_id, initialization_state, expected_effect_count,
+      expected_semantic_hash, initialized_at) VALUES ($1, 'initialized', 4, 'test', now())`, [paymentId]);
+
+    it('refuses while a succeeded payment has a manifest but is neither sent nor ended', async () => {
+      const s = await shop(owner);
+      const p = await pay(s, { phone: '+2348031120001', status: 'success' });
+      expect(await inFlight(s, '2348031120001')).toBe(false); // no manifest yet: the erase is safe
+      await manifest(p);
+      expect(await inFlight(s, '2348031120001')).toBe(true);
+      const stored = await pay(s, { phone: '2348031120002', status: 'success' }); // stored without "+"
+      await manifest(stored);
+      expect(await inFlight(s, '2348031120002')).toBe(true);
+    });
+
+    it('allows the delete once the confirmation has been sent', async () => {
+      const s = await shop(owner);
+      const p = await pay(s, { phone: '+2348031120003', status: 'success' });
+      await manifest(p);
+      await q(`UPDATE public.payments SET confirmation_sent_at = now() WHERE id = $1`, [p]);
+      expect(await inFlight(s, '2348031120003')).toBe(false);
+    });
+
+    it('allows the delete once a terminal reason is set', async () => {
+      const s = await shop(owner);
+      const p = await pay(s, { phone: '+2348031120004', status: 'success' });
+      await manifest(p);
+      await q(`UPDATE public.payments SET confirmation_terminal_reason = 'not_deliverable' WHERE id = $1`, [p]);
+      expect(await inFlight(s, '2348031120004')).toBe(false);
+    });
+
+    it('ignores another shop, another customer and a non-Scan-to-Pay payment', async () => {
+      const s = await shop(owner), other = await shop(owner);
+      for (const p of [
+        await pay(other, { phone: '+2348031120005', status: 'success' }),
+        await pay(s, { phone: '+2348031120009', status: 'success' }),
+        await pay(s, { phone: '+2348031120005', status: 'success', link: false }),
+      ]) await manifest(p);
+      expect(await inFlight(s, '2348031120005')).toBe(false);
+    });
   });
 
   it('the rollback drops the function; re-applying M722 restores it (run last)', async () => {

@@ -22,6 +22,7 @@ const m = vi.hoisted(() => ({
   calls: [] as Call[],
   results: {} as Record<string, { data: unknown; error: unknown }>,
   audit: vi.fn(),
+  inFlight: vi.fn(async () => false as boolean),
 }));
 
 function makeDb() {
@@ -51,6 +52,8 @@ vi.mock('@/lib/api-auth', () => ({
   authenticateRequest: vi.fn(async () => ({ user: { id: 'owner-1' }, businessId: 'biz-1', service: makeDb() })),
 }));
 vi.mock('@/lib/audit/log', () => ({ logAudit: m.audit }));
+// The check itself runs on real PostgreSQL in scan-to-pay-contact-erase-722-db.test.ts.
+vi.mock('@/lib/customers/scan-to-pay-in-flight', () => ({ scanToPayConfirmationInFlight: m.inFlight }));
 vi.mock('@/lib/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn() }));
 vi.mock('@/lib/sms/send', () => ({ sendBusinessSms: vi.fn() }));
@@ -70,6 +73,8 @@ beforeEach(() => {
   m.calls = [];
   m.results = {};
   m.audit.mockReset();
+  m.inFlight.mockReset();
+  m.inFlight.mockResolvedValue(false);
 });
 
 describe('customer delete clears order contact fields (item 42)', () => {
@@ -204,6 +209,30 @@ describe('customer delete clears Scan to Pay contact details (#1764)', () => {
   it('passes digits only when the shop sends a formatted phone', async () => {
     await post('+234 (803) 123-4567');
     expect(s2pCall()!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
+  });
+
+  it('refuses, before anything changes, while one of this customer\'s Scan to Pay payments is being confirmed (Owner "Ask to wait")', async () => {
+    m.inFlight.mockResolvedValue(true);
+    const res = await post('+234 (803) 123-4567');
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'A payment from this customer is still being confirmed. Try again in a few minutes.' });
+    expect(m.inFlight).toHaveBeenCalledWith(expect.anything(), 'biz-1', '2348031234567');
+    // Only the open-order read ran: no erase, no order, profile, booking, chat or session write, no audit.
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select']);
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it('proceeds once no confirmation is in flight (sent, ended, or never started)', async () => {
+    m.inFlight.mockResolvedValue(false);
+    expect((await post('2348031234567')).status).toBe(200);
+    expect(s2pCall()).toBeDefined();
+  });
+
+  it('reports a failure, and changes nothing, when the in-flight check cannot read', async () => {
+    m.inFlight.mockRejectedValue(new Error('boom'));
+    expect((await post('2348031234567')).status).toBe(500);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select']);
+    expect(m.audit).not.toHaveBeenCalled();
   });
 
   it('never runs while the customer has an open order', async () => {

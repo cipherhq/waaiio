@@ -5841,7 +5841,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle m722_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m722.json
-          node -e "const r=require('./m722.json');if(r.numTotalTests!==6||r.numPassedTests!==6||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 6/6');process.exit(1)}console.log('M722 Scan to Pay contact erase: 6 passed, 0 skipped')"
+          node -e "const r=require('./m722.json');if(r.numTotalTests!==10||r.numPassedTests!==10||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 10/10');process.exit(1)}console.log('M722 Scan to Pay contact erase: 10 passed, 0 skipped')"
       - name: "QA-shop seed (full replay, PG17)"
         env:
           PGHOST: localhost
