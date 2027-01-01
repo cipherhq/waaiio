@@ -114,9 +114,11 @@ describe('#1710 waitlist Notify count', () => {
   });
 
   it('no count: the first 5 (unchanged default)', async () => {
+    h.db = createMemoryDb({ businesses: [{ id: BIZ, name: 'Biz' }], waitlist_entries: [1, 2, 3, 4, 5, 6, 7].map(entry) });
     const { status, body } = await notify({});
     expect(status).toBe(200);
-    expect(body.notified_count).toBe(3);
+    expect(body.notified_count).toBe(5);
+    expect(statuses()).toEqual({ w1: 'notified', w2: 'notified', w3: 'notified', w4: 'notified', w5: 'notified', w6: 'waiting', w7: 'waiting' });
   });
 });
 
@@ -128,5 +130,43 @@ describe('#1710 waitlist Notify: an error after the claim', () => {
     expect(body.notified_count).toBe(0);
     expect(statuses().w1).toBe('waiting');
     spy.mockRestore();
+  });
+});
+
+describe('#1710 waitlist Notify: a put-back that fails', () => {
+  function failPutBacks(times: number) {
+    let left = times;
+    const origFrom = h.db.from.bind(h.db);
+    h.db.from = (t: string) => {
+      const q = origFrom(t);
+      if (t !== 'waitlist_entries') return q;
+      const origUpdate = q.update.bind(q);
+      q.update = (row: Record<string, unknown>) => {
+        if (row.status === 'waiting' && left > 0) {
+          left--;
+          const failed: Record<string, unknown> = {};
+          for (const m of ['eq', 'select']) failed[m] = () => failed;
+          failed.then = (r: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'write failed' } }).then(r);
+          return failed;
+        }
+        return origUpdate(row);
+      };
+      return q;
+    };
+  }
+
+  it('is tried again, so the customer goes back to waiting', async () => {
+    h.failTo.add('2348000000001');
+    failPutBacks(1);
+    await notify({ entryId: 'w1' });
+    expect(statuses().w1).toBe('waiting');
+  });
+
+  it('that keeps failing is logged as an error naming the entry', async () => {
+    const { logger } = await import('@/lib/logger');
+    h.failTo.add('2348000000001');
+    failPutBacks(5);
+    await notify({ entryId: 'w1' });
+    expect(vi.mocked(logger.error).mock.calls.some(c => String(c[0]).includes('put back') && c.includes('w1'))).toBe(true);
   });
 });

@@ -85,13 +85,20 @@ export async function POST(request: NextRequest) {
     const bookingTemplateCategory = resolved.sender.sendTemplate
       ? await templateCategory(resolved.cloud, 'booking_confirmation') : null;
 
-    // #1710: put a claimed entry back to waiting when nothing reached the customer.
-    const release = (id: string, claimedAt: string) => supabase
-      .from('waitlist_entries')
-      .update({ status: 'waiting', notified_at: null })
-      .eq('id', id)
-      .eq('status', 'notified')
-      .eq('notified_at', claimedAt);
+    // #1710: put a claimed entry back to waiting when nothing reached the customer. Tried twice;
+    // if it still fails the entry stays marked notified with no message sent, so log it to fix by hand.
+    const release = async (id: string, claimedAt: string) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { error } = await supabase
+          .from('waitlist_entries')
+          .update({ status: 'waiting', notified_at: null })
+          .eq('id', id)
+          .eq('status', 'notified')
+          .eq('notified_at', claimedAt);
+        if (!error) return;
+      }
+      logger.error('[WAITLIST] Could not put back to waiting after a failed send; entry shows notified but nobody was told:', id);
+    };
 
     for (const entry of entries) {
       if (notified.length >= wanted) break;
@@ -158,7 +165,7 @@ export async function POST(request: NextRequest) {
         notified.push(entry.id);
       } catch (err) {
         logger.error('[WAITLIST] Notify error for entry:', entry.id, err);
-        if (claimedAt) await release(entry.id, claimedAt).then(undefined, () => undefined);
+        if (claimedAt) await release(entry.id, claimedAt).catch(() => undefined);
       }
     }
 
