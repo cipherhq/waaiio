@@ -255,12 +255,14 @@ describe('Challenge verification — stateful', () => {
     const phone = '+2348012345678';
     const { challengeId } = await generatePhoneOtp(phone);
 
-    // 3 wrong OTPs
-    await verifyPhoneOtp(phone, '111111', challengeId);
+    // 3 wrong OTPs. The generator's codes are 100000–999998 (randomInt(100000, 999999)), so
+    // guesses below 100000 can never be the real code. Guesses inside that range (e.g. 333333)
+    // matched it about once in 300,000 runs and made this test fail at random.
+    await verifyPhoneOtp(phone, '000001', challengeId);
     expect(challengeStore[0].failed_attempts).toBe(1);
-    await verifyPhoneOtp(phone, '222222', challengeId);
+    await verifyPhoneOtp(phone, '000002', challengeId);
     expect(challengeStore[0].failed_attempts).toBe(2);
-    await verifyPhoneOtp(phone, '333333', challengeId);
+    await verifyPhoneOtp(phone, '000003', challengeId);
     expect(challengeStore[0].failed_attempts).toBe(3);
   });
 
