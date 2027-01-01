@@ -1759,12 +1759,15 @@ export class BotService {
         return;
       }
       // The same shop checks as every other business-scoped path: an inactive or messaging-suspended
-      // shop, or one that blocked this customer, gets no recurring setup, silently.
+      // shop, or one that blocked this customer, gets no recurring setup, silently. A shop that moved
+      // to its own number gets the one fixed moved-shop reply instead, as on every shared-number path.
       const tapShopRead = await this.supabase.from('businesses')
-        .select('id, status, messaging_suspended, metadata').eq('id', tapIntent.business_id).maybeSingle();
+        .select('id, name, bot_code, status, messaging_suspended, metadata, wa_method, assigned_channel_id, whatsapp_channel_id')
+        .eq('id', tapIntent.business_id).maybeSingle();
       const tapShop = tapShopRead.data;
       if (tapShopRead.error || !tapShop || tapShop.status !== 'active' || tapShop.messaging_suspended
         || await this.isBlockedByShop(from, tapShop)) return;
+      if (await this.answerMovedShop(from, tapShop as unknown as MovedShop)) return;
       this.messageSender.bindBusiness?.(tapIntent.business_id);
       const tapHandled = await this.handleRecurringTap(from, text, tapIntent.business_id, tapUserId,
         { session_data: session?.session_data ?? {}, business_id: tapIntent.business_id });

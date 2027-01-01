@@ -173,6 +173,7 @@ let mockIntent: Record<string, unknown> | null = null;
 let mockProfile: Record<string, unknown> | null = null;
 let intentQueries = 0;
 let mockBusiness: Record<string, unknown> = BUSINESS_ROW;
+let mockOwnChannel: Record<string, unknown> | null = null;
 
 function createSupabase() {
   intentQueries = 0;
@@ -183,6 +184,8 @@ function createSupabase() {
       if (table === 'businesses') return makeChain(mockBusiness);
       if (table === 'profiles') return makeChain(mockProfile);
       if (table === 'recurring_setup_intents') { intentQueries++; return makeChain(mockIntent); }
+      if (table === 'whatsapp_channels') return makeChain(mockOwnChannel);
+      if (table === 'own_number_health') return makeChain(null);
       if (table === 'blocked_phones') {
         const c = makeChain(null);
         c.select = vi.fn().mockReturnValue({ ...c, eq: vi.fn().mockReturnValue({ ...c, or: vi.fn().mockResolvedValue({ count: 0, error: null }) }) });
@@ -199,6 +202,7 @@ function createSupabase() {
         return Promise.resolve({ data: { has_session: !!mockSession, ambiguous: false, session: mockSession, business: null,
           capabilities: [], capability_overrides: [] }, error: null });
       }
+      if (name === 'own_number_take') return Promise.resolve({ data: true, error: null });
       if (name === 'decline_recurring_offer') return Promise.resolve({ data: { declined: true }, error: null });
       return Promise.resolve({ data: { success: true, version: 1 }, error: null });
     }),
@@ -231,6 +235,8 @@ describe('#1737 recurring tap with no business on the chat', () => {
     mockIntent = { business_id: BIZ_A, user_id: USER_ID };
     mockProfile = { id: USER_ID };
     mockBusiness = BUSINESS_ROW;
+    mockOwnChannel = null;
+    vi.stubEnv('TOKEN_ENCRYPTION_KEY', 'ab'.repeat(32));
     mockHandleRecurring.mockResolvedValue({ handled: true });
     mockAssertMessagingAllowed.mockResolvedValue(undefined);
   });
@@ -328,6 +334,19 @@ describe('#1737 recurring tap with no business on the chat', () => {
       expect(cloud.sendText).not.toHaveBeenCalled();
       expect(cloud.sendButtons).not.toHaveBeenCalled();
     }
+    expect(mockDirectorySearch).not.toHaveBeenCalled();
+  });
+
+  it('the offer\'s shop moved to its own number: the one fixed moved-shop reply, no recurring setup (Graphify on #1767)', async () => {
+    mockBusiness = { ...BUSINESS_ROW, bot_code: 'RECSHOP', wa_method: 'own_phone', assigned_channel_id: 'ch-own-1', whatsapp_channel_id: null };
+    mockOwnChannel = { channel_type: 'dedicated', business_id: BIZ_A, is_active: true, connection_status: 'active' };
+    const { bot, cloud, supabase } = makeBot();
+    await bot.handleMessage(PHONE, `recurring_setup:${INTENT_ID}`, 'button');
+    await bot.handleMessage(PHONE, `recurring_decline:${INTENT_ID}`, 'button');
+    expect(mockHandleRecurring).not.toHaveBeenCalled();
+    expect(supabase.rpc.mock.calls.filter((c: any[]) => c[0] === 'decline_recurring_offer')).toHaveLength(0);
+    const texts = cloud.sendText.mock.calls.map((c: any[]) => JSON.stringify(c));
+    expect(texts.some((t: string) => t.includes('now has its own WhatsApp number'))).toBe(true);
     expect(mockDirectorySearch).not.toHaveBeenCalled();
   });
 
