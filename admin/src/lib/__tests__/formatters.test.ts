@@ -22,7 +22,8 @@ describe('fmtCurrency', () => {
 
 describe('fmtDate (#1722)', () => {
   const realTZ = process.env.TZ;
-  afterEach(() => { process.env.TZ = realTZ; });
+  // Assigning undefined to an env key stores the string "undefined", so delete it when TZ was unset.
+  afterEach(() => { if (realTZ === undefined) delete process.env.TZ; else process.env.TZ = realTZ; });
 
   it.each(['America/New_York', 'America/Los_Angeles', 'UTC', 'Africa/Lagos', 'Pacific/Kiritimati'])(
     'a date-only value shows the stored day in %s',
