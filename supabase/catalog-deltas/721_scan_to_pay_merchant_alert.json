@@ -1,0 +1,39 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "4462beb8111955a1e6b322f69ee0508932eb44237123d2825f673a02fd7ee9c1",
+    "config": [
+     "search_path=public, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "766e8d82eff4d0d788a6ce45da65cc086ca380142c8bf94cc92ed31c162d0f9e",
+   "identity": "function:public.capture_merchant_notification()",
+   "operation": "modify"
+  }
+ ],
+ "migration": "721_scan_to_pay_merchant_alert.sql",
+ "migration_sha256": "ce4dd74a3bcbc5af45e7cc5e2acd1a22717b5aa4546283d61f753a490cea274f",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}

@@ -44,8 +44,21 @@ export function computeApplicableEffects(
     hasCustomerEmail?: boolean;
     /** Web shop (#1201 step 2, Q9): a code-confirmed email for a web order's emailed receipt. */
     hasWebOrderEmail?: boolean;
+    /** #1760 S16a: a Scan to Pay payment (payment link, no entity). */
+    isScanToPay?: boolean;
+    /** #1760 S16a: the Scan to Pay customer typed an email for their receipt. */
+    hasScanToPayEmail?: boolean;
   },
 ): string[] {
+  // #1760 S16a: the exact Scan to Pay step list. The payer's phone, a sender and capabilities never
+  // add a step, so nothing can message the customer on WhatsApp. owner_notif_whatsapp stays (the
+  // database requires it for every non-direct payment) and completes with no send.
+  if (opts.isScanToPay) {
+    const scanEffects = ['owner_notif_whatsapp', 'owner_notif_email', 'owner_notif_inapp'];
+    if (opts.hasScanToPayEmail) scanEffects.push('customer_order_email');
+    return scanEffects;
+  }
+
   const effects: string[] = [];
 
   const effectiveSender = opts.hasSender || !!opts.whatsappOriginMissingChannel;
