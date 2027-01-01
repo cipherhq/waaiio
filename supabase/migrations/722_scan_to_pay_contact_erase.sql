@@ -1,0 +1,60 @@
+-- M722 — Customer delete clears Scan to Pay contact details (#1764, Owner decision 2027-01-01 "Clear on request").
+--
+-- Adds one function for POST /api/customers/delete. For one business and one customer phone it removes
+-- exactly three metadata keys, customer_name, customer_phone and customer_email, from that business's
+-- Scan to Pay payments (metadata carries payment_link_id) whose stored phone matches, with or without "+".
+-- One UPDATE, metadata minus those keys, so a concurrent write to the same row cannot lose other keys.
+-- Amounts, currency, references, status, gateway fields, every other metadata key and the fee rows are
+-- not touched. Another business's payments are never matched. A second run matches nothing.
+--
+-- SECURITY INVOKER with an empty search_path; EXECUTE for service_role only (the route's service client).
+-- Returns the number of payments changed. Matching is exact: the normalized digits (at most one leading
+-- "+" removed) must equal the stored phone with or without "+"; no LIKE or partial match. Rejects a phone
+-- that is not 6 to 15 digits.
+-- Rollback: docs/ops/722-scan-to-pay-contact-erase-rollback.sql drops the function.
+BEGIN;
+
+CREATE FUNCTION public.svc_erase_scan_to_pay_contacts(p_business_id uuid, p_phone text)
+RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  bare text := pg_catalog.regexp_replace(pg_catalog.btrim(COALESCE(p_phone, '')), '^\+', '');
+  changed integer;
+BEGIN
+  IF p_business_id IS NULL OR bare !~ '^[0-9]{6,15}$' THEN
+    RAISE EXCEPTION 's2p_erase_refused: invalid_request' USING ERRCODE = '22023';
+  END IF;
+  UPDATE public.payments p
+     SET metadata = p.metadata - ARRAY['customer_name', 'customer_phone', 'customer_email']
+   WHERE p.business_id = p_business_id
+     AND p.metadata ? 'payment_link_id'
+     AND p.metadata->>'customer_phone' IN (bare, '+' || bare);
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  RETURN changed;
+END $$;
+
+REVOKE ALL ON FUNCTION public.svc_erase_scan_to_pay_contacts(uuid, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.svc_erase_scan_to_pay_contacts(uuid, text) TO service_role;
+
+DO $verify_m722$
+DECLARE f oid := to_regprocedure('public.svc_erase_scan_to_pay_contacts(uuid,text)'); d record; acl text[];
+BEGIN
+  IF f IS NULL THEN RAISE EXCEPTION 'M722 verification FAILED: function missing'; END IF;
+  SELECT p.prosecdef, p.proconfig, p.proacl, p.proowner INTO d FROM pg_proc p WHERE p.oid = f;
+  IF d.prosecdef OR d.proconfig IS DISTINCT FROM ARRAY['search_path=""']::text[] THEN
+    RAISE EXCEPTION 'M722 verification FAILED: must be SECURITY INVOKER with an empty search_path';
+  END IF;
+  IF d.proowner IS DISTINCT FROM (SELECT r.oid FROM pg_roles r WHERE r.rolname = current_user) THEN
+    RAISE EXCEPTION 'M722 verification FAILED: owner is not the migrating role';
+  END IF;
+  -- Exact ACL: the owner and service_role hold EXECUTE, nobody else (no PUBLIC, anon or authenticated).
+  SELECT array_agg(CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE a.grantee::regrole::text END || ':' || a.privilege_type ORDER BY 1)
+    INTO acl FROM aclexplode(d.proacl) a;
+  IF d.proacl IS NULL OR acl IS DISTINCT FROM (SELECT array_agg(x ORDER BY x) FROM unnest(ARRAY[d.proowner::regrole::text || ':EXECUTE', 'service_role:EXECUTE']) x) THEN
+    RAISE EXCEPTION 'M722 verification FAILED: EXECUTE must be the owner and service_role only, got %', acl;
+  END IF;
+  IF has_function_privilege('anon', f, 'EXECUTE') OR has_function_privilege('authenticated', f, 'EXECUTE')
+     OR NOT has_function_privilege('service_role', f, 'EXECUTE') THEN
+    RAISE EXCEPTION 'M722 verification FAILED: EXECUTE must be service_role only';
+  END IF;
+END $verify_m722$;
+COMMIT;

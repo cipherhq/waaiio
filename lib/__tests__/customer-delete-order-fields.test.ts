@@ -8,6 +8,10 @@
  * - It refuses while the customer has open (not delivered/cancelled) orders in
  *   this business, before any write (Owner 2026-12-08, "Block until orders finish").
  * - findCustomerEmail no longer queries orders; its results are unchanged.
+ * - #1764 (Owner 2027-01-01 "Clear on request"): it also clears the customer's name,
+ *   phone and email from this shop's Scan to Pay payments through M722's
+ *   svc_erase_scan_to_pay_contacts. The function itself is proven on real PostgreSQL
+ *   in scan-to-pay-contact-erase-722-db.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -165,6 +169,39 @@ describe('customer delete clears order contact fields (item 42)', () => {
     expect(res.status).toBe(500);
     expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select']);
     expect(m.audit).not.toHaveBeenCalled();
+  });
+});
+
+describe('customer delete clears Scan to Pay contact details (#1764)', () => {
+  const s2pCall = () => m.calls.find((c) => c.table === 'rpc' && c.op === 'svc_erase_scan_to_pay_contacts');
+
+  it('calls the M722 erase for this shop and the customer\'s phone (without "+"), and counts the payments', async () => {
+    m.results['rpc.svc_erase_scan_to_pay_contacts'] = { data: 2, error: null };
+    const res = await post('+2348031234567');
+    expect(res.status).toBe(200);
+    expect(s2pCall()!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
+    expect((await res.json()).anonymized.scan_to_pay_payments).toBe(2);
+    // It runs after the order, profile and booking steps, and before the audit row.
+    const order = m.calls.map((c) => `${c.table}.${c.op}`);
+    expect(order.indexOf('bookings.update')).toBeLessThan(order.indexOf('rpc.svc_erase_scan_to_pay_contacts'));
+    expect(m.audit).toHaveBeenCalledTimes(1);
+    expect(m.audit.mock.calls[0][1].changes.anonymized_records.scan_to_pay_payments).toBe(2);
+  });
+
+  it('reports a failure, with no audit row and no later step, when the erase errors', async () => {
+    m.results['rpc.svc_erase_scan_to_pay_contacts'] = { data: null, error: { message: 'boom' } };
+    const res = await post('2348031234567');
+    expect(res.status).toBe(500);
+    expect((await res.json()).success).toBeUndefined();
+    const order = m.calls.map((c) => `${c.table}.${c.op}`);
+    expect(order[order.length - 1]).toBe('rpc.svc_erase_scan_to_pay_contacts');
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it('never runs while the customer has an open order', async () => {
+    m.results['orders.select'] = { data: [{ id: 'open-1' }], error: null };
+    expect((await post('2348031234567')).status).toBe(409);
+    expect(s2pCall()).toBeUndefined();
   });
 });
 
