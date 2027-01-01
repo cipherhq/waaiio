@@ -25,6 +25,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { normalizeMetaCategory } from '@/lib/bot/automation/sealed-rule-actions';
 import { MetaApiError } from '@/lib/channels/meta-api-error';
 import { stripPlus } from '@/lib/utils/phone';
 import { logger } from '@/lib/logger';
@@ -116,12 +117,15 @@ export async function dispatchFulfillmentNotification(
       return { outcome: 'pre_provider_failure', reason: 'no_cloud' };
     }
 
+    // #1710: the send names the approved template's own Meta category (the send guard refuses none).
+    let templateCategory: ReturnType<typeof normalizeMetaCategory> = null;
     try {
       const existing = await meta.getTemplates();
       const template = (existing.data || []).find(
         (t: { name: string; language: string; status?: string }) =>
           t.name === FULFILLMENT_TEMPLATE_NAME && t.language === FULFILLMENT_TEMPLATE_LANGUAGE,
       );
+      templateCategory = template?.category ? normalizeMetaCategory(template.category) : null;
 
       if (!template || template.status !== 'APPROVED') {
         logger.warn('[FULFILLMENT-NOTIF] Template not approved:', FULFILLMENT_TEMPLATE_NAME);
@@ -202,6 +206,7 @@ export async function dispatchFulfillmentNotification(
     try {
       const phone = stripPlus(redemption.phone_e164);
       const result = await resolved.sender.sendTemplate({
+        messageCategory: templateCategory ?? undefined,
         to: phone,
         templateName: FULFILLMENT_TEMPLATE_NAME,
         templateParams: [businessName, campaignName, prizeName, claimReference, statusLabel],

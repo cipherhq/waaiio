@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { templateCategory } from '@/lib/channels/send-with-template';
 import { logger } from '@/lib/logger';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 
@@ -35,9 +36,12 @@ async function sendWhatsAppMessage(
 
   if (resolved) {
     // Try template FIRST (works outside 24h window)
-    if (resolved.sender.sendTemplate && templateParams) {
+    // #1710: the template goes only with its Meta category (the send guard refuses one without it).
+    const category = resolved.sender.sendTemplate && templateParams ? await templateCategory(resolved.cloud, CONTRACT_TEMPLATE_NAME) : null;
+    if (resolved.sender.sendTemplate && templateParams && category) {
       try {
         const result = await resolved.sender.sendTemplate({
+          messageCategory: category,
           to: cleanPhone,
           templateName: CONTRACT_TEMPLATE_NAME,
           templateParams: [templateParams.signerName || 'there', templateParams.businessName, templateParams.title],

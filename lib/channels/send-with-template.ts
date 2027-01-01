@@ -1,5 +1,33 @@
 import type { MessageSender } from './message-sender';
+import type { MetaCloudService } from './meta-cloud';
 import { logger } from '@/lib/logger';
+
+type TemplateCategory = 'utility' | 'marketing' | 'authentication';
+
+// One lookup per channel account and template for the life of that account object (one request).
+const categoryCache = new WeakMap<object, Map<string, Promise<TemplateCategory | null>>>();
+
+/**
+ * #1710: the template's approved Meta category on the sending account, or null when it is
+ * unknown (not approved, not found, no account to ask, or Meta unreachable). The send guard
+ * refuses a shop's template with no category, so a caller sends no template when this is null.
+ */
+export function templateCategory(cloud: MetaCloudService | null | undefined, templateName: string): Promise<TemplateCategory | null> {
+  if (!cloud) return Promise.resolve(null);
+  let byName = categoryCache.get(cloud);
+  if (!byName) { byName = new Map(); categoryCache.set(cloud, byName); }
+  let found = byName.get(templateName);
+  if (!found) {
+    found = import('@/lib/bot/automation/sealed-rule-actions')
+      .then(m => m.resolveTemplateCategory(cloud, templateName))
+      .catch(err => {
+        logger.warn(`[SEND] Template ${templateName} category lookup failed; no template sent:`, err);
+        return null;
+      });
+    byName.set(templateName, found);
+  }
+  return found;
+}
 
 /**
  * Send a business-initiated WhatsApp message with template fallback.
@@ -16,6 +44,8 @@ import { logger } from '@/lib/logger';
 
 interface SendOptions {
   sender: MessageSender;
+  /** The sending channel's account, to look up the template's category (#1710). None → no template. */
+  cloud?: MetaCloudService | null;
   to: string;
   /** Template name to use for opening conversation */
   templateName: string;
@@ -29,14 +59,16 @@ interface SendOptions {
 
 export async function sendWithTemplate(opts: SendOptions): Promise<{ sent: boolean; messageId?: string }> {
   const { sender, to, templateName, templateParams, followUpFn, templateOnly } = opts;
+  const messageCategory = sender.sendTemplate ? await templateCategory(opts.cloud, templateName) : null;
 
-  // 1. Try template first
-  if (sender.sendTemplate) {
+  // 1. Try template first (only with its category: the send guard refuses a template without one)
+  if (sender.sendTemplate && messageCategory) {
     try {
       const result = await sender.sendTemplate({
         to,
         templateName,
         templateParams,
+        messageCategory,
       });
 
       if (result.success !== false) {

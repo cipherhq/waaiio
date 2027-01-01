@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
+import { templateCategory } from '@/lib/channels/send-with-template';
 import { logger } from '@/lib/logger';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 
@@ -130,9 +131,12 @@ export async function POST(request: NextRequest) {
       let sent = false;
       if (resolved) {
         // Try template FIRST (works outside 24h window)
-        if (resolved.sender.sendTemplate) {
+        // #1710: the template goes only with its Meta category (the send guard refuses one without it).
+        const category = resolved.sender.sendTemplate ? await templateCategory(resolved.cloud, CONTRACT_TEMPLATE_NAME) : null;
+        if (resolved.sender.sendTemplate && category) {
           try {
             const result = await resolved.sender.sendTemplate({
+              messageCategory: category,
               to: phone,
               templateName: CONTRACT_TEMPLATE_NAME,
               templateParams: [biz.name, title, signUrl],
