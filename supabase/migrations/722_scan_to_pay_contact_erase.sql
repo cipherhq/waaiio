@@ -15,7 +15,8 @@
 -- payments is still being confirmed: neither confirmation_sent_at nor a terminal reason, and either a
 -- confirmation manifest or a confirmation claim from the last 5 minutes (the claim lease). It first locks
 -- the matching rows (FOR UPDATE, the lock the confirmation claim and manifest set-up also take), then
--- checks, then erases, so a confirmation cannot start between the check and the erase. Erasing the
+-- checks, then erases only those locked rows, so a confirmation cannot start between the check and the
+-- erase; a payment created after the lock is not touched (a later delete clears it). Erasing the
 -- typed email while a confirmation is in flight would change its step list and break its retries.
 -- Rollback: docs/ops/722-scan-to-pay-contact-erase-rollback.sql drops the function.
 BEGIN;
@@ -25,22 +26,24 @@ RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
   bare text := pg_catalog.regexp_replace(pg_catalog.btrim(COALESCE(p_phone, '')), '^\+', '');
   changed integer;
+  locked uuid[];
 BEGIN
   IF p_business_id IS NULL OR bare !~ '^[0-9]{6,15}$' THEN
     RAISE EXCEPTION 's2p_erase_refused: invalid_request' USING ERRCODE = '22023';
   END IF;
   -- Lock first, then check with a fresh snapshot (a new statement), then erase under the same locks.
-  PERFORM 1 FROM public.payments p
-   WHERE p.business_id = p_business_id
-     AND p.metadata ? 'payment_link_id'
-     AND p.metadata->>'customer_phone' IN (bare, '+' || bare)
-   ORDER BY p.id
-     FOR UPDATE;
-  IF EXISTS (
-    SELECT 1 FROM public.payments p
+  -- Only the rows locked here are checked and erased: a payment created after this lock is left
+  -- for the next run (the shop can delete again), so nothing unchecked is ever erased.
+  SELECT COALESCE(pg_catalog.array_agg(l.id), '{}') INTO locked FROM (
+    SELECT p.id FROM public.payments p
      WHERE p.business_id = p_business_id
        AND p.metadata ? 'payment_link_id'
        AND p.metadata->>'customer_phone' IN (bare, '+' || bare)
+     ORDER BY p.id
+       FOR UPDATE) l;
+  IF EXISTS (
+    SELECT 1 FROM public.payments p
+     WHERE p.id = ANY (locked)
        AND p.confirmation_sent_at IS NULL
        AND p.confirmation_terminal_reason IS NULL
        AND (EXISTS (SELECT 1 FROM public.payment_terminal_manifests m WHERE m.payment_id = p.id)
@@ -50,9 +53,7 @@ BEGIN
   END IF;
   UPDATE public.payments p
      SET metadata = p.metadata - ARRAY['customer_name', 'customer_phone', 'customer_email']
-   WHERE p.business_id = p_business_id
-     AND p.metadata ? 'payment_link_id'
-     AND p.metadata->>'customer_phone' IN (bare, '+' || bare);
+   WHERE p.id = ANY (locked);
   GET DIAGNOSTICS changed = ROW_COUNT;
   RETURN changed;
 END $$;

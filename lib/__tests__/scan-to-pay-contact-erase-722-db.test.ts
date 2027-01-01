@@ -279,6 +279,31 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
       } finally { worker.release(); }
       expect(await contactKeys(p)).toEqual(CONTACT);
     });
+
+    it('never erases a matching payment created (and claimed) after its lock; a later run clears it once confirmed', async () => {
+      const s = await shop(owner);
+      const p1 = await pay(s, { phone: '+2348031130005', status: 'success' });
+      const p2 = randomUUID();
+      const worker = await pool.connect();
+      try {
+        await worker.query('BEGIN');
+        await worker.query(`SELECT 1 FROM public.payments WHERE id = $1 FOR UPDATE`, [p1]);
+        const erasing = as('service_role', ERASE, [s, '2348031130005']);
+        await new Promise((r) => setTimeout(r, 300)); // the erase's lock scan is waiting on p1
+        await worker.query(`INSERT INTO public.payments (id, business_id, amount, currency, gateway, gateway_reference, status, metadata,
+          confirmation_processing_at, confirmation_claim_token)
+          VALUES ($1::uuid, $2, 100, 'NGN', 'paystack', 'm722-late-' || $1::text, 'success', $3::jsonb, now(), gen_random_uuid())`,
+        [p2, s, JSON.stringify({ payment_link_id: randomUUID(), customer_name: 'Ada Test', customer_phone: '+2348031130005', customer_email: 'ada@example.test' })]);
+        await worker.query('COMMIT');
+        expect(await erasing).toMatchObject({ ok: true, rows: [{ n: 1 }] });
+      } finally { worker.release(); }
+      expect(await contactKeys(p1)).toEqual([]);
+      expect(await contactKeys(p2)).toEqual(CONTACT); // created after the lock, and mid-confirmation
+      expect(await as('service_role', ERASE, [s, '2348031130005'])).toMatchObject({ ok: false, code: '55006' });
+      await q(`UPDATE public.payments SET confirmation_sent_at = now() WHERE id = $1`, [p2]);
+      expect(await erase(s, '2348031130005')).toBe(1);
+      expect(await contactKeys(p2)).toEqual([]);
+    });
   });
 
   it('the rollback drops the function; re-applying M722 restores it (run last)', async () => {
