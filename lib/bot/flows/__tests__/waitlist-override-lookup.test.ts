@@ -174,7 +174,7 @@ describe('class full → Join Waitlist, through the real executor', () => {
 });
 
 describe('waitlist_join overrides saved by the flow editor (flow_type "waitlist")', () => {
-  it('"require" applies on the way in: the ask is shown once and the join marker is cleared', async () => {
+  it('"require" applies on the way in: the join question (the fully-booked message) is shown once, not the name question, and the join marker is cleared', async () => {
     const s = await tapJoin([{ flow_type: 'waitlist', action: 'require' }]);
     expect(bodies().filter(b => b.includes(FULLY_BOOKED))).toHaveLength(1);
     expect(bodies().some(b => b.includes(nameAsk))).toBe(false);
