@@ -912,6 +912,27 @@ export function businessNotificationEmail(opts: {
 }
 
 /**
+ * Scan to Pay emailed receipt (#1760 S16a; wording approved by the Owner at #1760 r6, 2027-01-01).
+ * The shared business notification layout: subject "Payment Confirmed — {shop}", no button.
+ */
+export function scanToPayReceiptEmail(opts: {
+  businessName: string;
+  amount: string;
+  reference: string;
+  businessLogoUrl?: string;
+  whitelabel?: boolean;
+}) {
+  return businessNotificationEmail({
+    businessName: opts.businessName,
+    title: 'Payment Confirmed',
+    message: `Your payment to ${opts.businessName} has been received. Thank you!`,
+    details: { Amount: opts.amount, Reference: opts.reference },
+    businessLogoUrl: opts.businessLogoUrl,
+    whitelabel: opts.whitelabel,
+  });
+}
+
+/**
  * Web shop emailed receipt (#1201 step 2, Owner Q9; wording approved 2026-12-17).
  * Sent once per payment to a code-confirmed email; the button opens the order page,
  * where the PDF receipt downloads.

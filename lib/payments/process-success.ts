@@ -19,6 +19,11 @@ import type { LateRecordContext } from './late-payment-record';
 interface PaymentRecord {
   id: string;
   amount: number;
+  /**
+   * #1760 S4a: the payment row's own business. Passed by the Payment Authority; read only by the
+   * Scan to Pay branch below, so no other payment depends on it.
+   */
+  business_id?: string | null;
   booking_id: string | null;
   invoice_id: string | null;
   campaign_id: string | null;
@@ -566,6 +571,36 @@ export async function processSuccessfulPayment(
     }
   }
 
+  // 6. Scan to Pay (#1760 S4b-d): a payment made through a payment link has no booking, order,
+  // invoice, reservation or campaign, so none of the branches above records its fee. It gets
+  // exactly one fee row through the same writer as orders and reservations, with the payment
+  // row's own business. A missing business is a critical error, never a silent skip (the writer
+  // would otherwise return without a row).
+  if (isScanToPayPayment(payment, orderId)) {
+    if (!payment.business_id) {
+      criticalErrors.push('scan_to_pay_business_missing');
+      logger.withContext({ op: 'platform-fee.scan-to-pay', paymentId: payment.id })
+        .error('[PLATFORM-FEE] Scan to Pay payment has no business — fee not recorded');
+    } else {
+      try {
+        await recordPlatformFee(supabase, {
+          businessId: payment.business_id,
+          paymentId: payment.id,
+          paymentAmount: payment.amount,
+          gatewayFee: payment.gateway_fee,
+          paymentRouting,
+          providerSplit,
+          feePolicyVersion: payment.fee_policy_version, configVersionId: payment.config_version_id,
+          transactionCategory: payment.transaction_category, feeBasis: payment.fee_basis,
+        });
+      } catch (feeErr) {
+        criticalErrors.push('scan_to_pay_platform_fee_failed');
+        logger.withContext({ op: 'platform-fee.scan-to-pay', ...safeLogErrorContext(feeErr) })
+          .error('[PLATFORM-FEE] Failed to record fee for Scan to Pay payment');
+      }
+    }
+  }
+
   // NONCRITICAL: close the unused bank-transfer offer now that this payment won
   // (orders already do this in apply_order_stock_once). Transfers with a receipt stay.
   if (criticalErrors.length === 0 && (payment.booking_id || payment.reservation_id || payment.invoice_id)) {
@@ -589,6 +624,18 @@ export async function processSuccessfulPayment(
     criticalSuccess: criticalErrors.length === 0,
     errors: criticalErrors.length > 0 ? criticalErrors : undefined,
   };
+}
+
+/**
+ * #1760: a Scan to Pay payment — linked to a payment link and to no booking, order (column or
+ * metadata), invoice, reservation or campaign. Only `app/api/pay-link/pay` writes
+ * `metadata.payment_link_id`.
+ */
+function isScanToPayPayment(payment: PaymentRecord, orderId: string | null): boolean {
+  const linkId = payment.metadata?.payment_link_id;
+  return typeof linkId === 'string' && linkId.length > 0
+    && !payment.booking_id && !payment.invoice_id && !payment.campaign_id
+    && !payment.reservation_id && !orderId;
 }
 
 /**

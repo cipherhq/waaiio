@@ -224,7 +224,7 @@ describe('#559 — pending reroute state', () => {
   it('capabilityToFirstStep recomputes at accept time', async () => {
     const { capabilityToFirstStep } = await import('../handlers/flow-routing');
     // This is called on YES, not stored in pending state
-    expect(capabilityToFirstStep('scheduling')).toBe('select_service');
+    expect(capabilityToFirstStep('scheduling')).toBe('select_location'); // skipped unless 2+ locations (#1731)
     expect(capabilityToFirstStep('ordering')).toBe('browse_catalog');
     expect(capabilityToFirstStep('ticketing')).toBe('select_event');
   });

@@ -7,7 +7,8 @@ import type { FlowType } from '@/lib/constants';
  */
 export function getFirstStep(flowType: FlowType): string {
   switch (flowType) {
-    case 'scheduling': return 'select_service';
+    // select_location skips itself (and fills the one location) unless 2+ active locations (#1731)
+    case 'scheduling': return 'select_location';
     case 'payment': return 'select_category';
     case 'ordering': return 'browse_catalog';
     case 'ticketing': return 'select_event';
@@ -66,7 +67,7 @@ export function getFirstStepFromCapabilities(capabilities: CapabilityId[], flowT
 export function capabilityToFirstStep(cap: CapabilityId): string {
   switch (cap) {
     case 'appointment': return 'select_appointment';
-    case 'scheduling': return 'select_service';
+    case 'scheduling': return 'select_location'; // skipped unless 2+ active locations (#1731)
     case 'table_reservation': return 'select_table'; // Dedicated seating flow
     case 'giving': return 'select_category';
     case 'payment': return 'select_category';
@@ -86,7 +87,7 @@ export function capabilityToFirstStep(cap: CapabilityId): string {
     case 'estimates': return 'select_service'; // quotes initiated from dashboard, falls through to scheduling
     case 'packages': return 'select_service'; // purchased at point of booking, falls through to scheduling
     case 'class_booking': return 'select_service'; // uses scheduling flow with is_class=true
-    case 'multi_location': return 'select_service'; // location selection is a step within scheduling
+    case 'multi_location': return 'select_location'; // location selection is the first scheduling step (#1731)
     case 'genuine_check': return 'greeting'; // Inert until the approved Verify customer routing PR.
     case 'promo_verification': return 'promo_entry'; // Dedicated contextual entry step
     default: return 'select_service';
