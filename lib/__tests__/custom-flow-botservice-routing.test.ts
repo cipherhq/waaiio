@@ -486,8 +486,9 @@ describe('Custom Flow BotService wiring — active session yields to existing ha
     // custom engine.
     await bot.handleMessage(PHONE, 'yes', 'text', 'pnid-1');
 
-    // The waitlist handler itself ran: the entry was confirmed…
-    expect(db.waitlist_entries[0]?.status).toBe('confirmed');
+    // The waitlist handler itself ran (the 'Hi' re-entry below is its doing); the entry stays
+    // `notified` (#1766: the status CHECK has no "confirmed"; the paid booking marks it converted)…
+    expect(db.waitlist_entries[0]?.status).toBe('notified');
     // …and the 'Hi' re-entry closed the custom session…
     expect(db.custom_flow_sessions[0]?.is_active).toBe(false);
     // …and reached the normal bot: as on main (no provenance), a
