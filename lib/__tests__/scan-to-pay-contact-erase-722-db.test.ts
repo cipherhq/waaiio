@@ -14,6 +14,9 @@
  *   customer's Scan to Pay payments at this shop has a confirmation manifest and neither
  *   confirmation_sent_at nor a terminal reason; false once sent, once ended, with no manifest, and
  *   for another shop, another customer or a non-Scan-to-Pay payment.
+ * - M722's own guard: it locks the customer's matching payments, re-checks, and refuses with 55006
+ *   (nothing changed) while one has a manifest or a claim under 5 minutes old and is neither sent nor
+ *   ended; a worker holding the row lock makes it wait, and its manifest then makes it refuse.
  * Erasing a pending payment and then finalizing it is proven in scan-to-pay-fee-settlement-db.test.ts.
  *
  * Fails, never skips, without a disposable local database:
@@ -201,6 +204,15 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
       expect(await inFlight(s, '2348031120006')).toBe(true);
     });
 
+    it('refuses while a claim is under 5 minutes old with no manifest yet; a claim older than 5 minutes does not', async () => {
+      const s = await shop(owner);
+      const p = await pay(s, { phone: '+2348031120007', status: 'success' });
+      await q(`UPDATE public.payments SET confirmation_processing_at = now() - interval '1 minute' WHERE id = $1`, [p]);
+      expect(await inFlight(s, '2348031120007')).toBe(true);
+      await q(`UPDATE public.payments SET confirmation_processing_at = now() - interval '6 minutes' WHERE id = $1`, [p]);
+      expect(await inFlight(s, '2348031120007')).toBe(false);
+    });
+
     it('ignores another shop, another customer and a non-Scan-to-Pay payment', async () => {
       const s = await shop(owner), other = await shop(owner);
       for (const p of [
@@ -209,6 +221,63 @@ describe('M722 svc_erase_scan_to_pay_contacts (real PostgreSQL)', () => {
         await pay(s, { phone: '+2348031120005', status: 'success', link: false }),
       ]) await manifest(p);
       expect(await inFlight(s, '2348031120005')).toBe(false);
+    });
+  });
+
+  describe('M722 itself asks to wait: lock, re-check, then erase (Owner 2027-01-01, #1780)', () => {
+    const inFlightManifest = (paymentId: string) => q(`INSERT INTO public.payment_terminal_manifests (payment_id, initialization_state,
+      expected_effect_count, expected_semantic_hash, initialized_at) VALUES ($1, 'initialized', 4, 'test', now())`, [paymentId]);
+    const contactKeys = async (id: string) => { const m = (await row(id)).metadata; return CONTACT.filter((k) => k in m); };
+
+    it('refuses with 55006, changing none of the customer\'s payments, while one has a manifest and is neither sent nor ended', async () => {
+      const s = await shop(owner);
+      const a = await pay(s, { phone: '+2348031130001', status: 'success' });
+      const b = await pay(s, { phone: '2348031130001' });
+      await inFlightManifest(a);
+      const out = await as('service_role', ERASE, [s, '2348031130001']);
+      expect(out).toMatchObject({ ok: false, code: '55006' });
+      expect(await contactKeys(a)).toEqual(CONTACT);
+      expect(await contactKeys(b)).toEqual(CONTACT);
+    });
+
+    it('refuses while a confirmation claim is under 5 minutes old and has no manifest yet; erases once the claim is older', async () => {
+      const s = await shop(owner);
+      const p = await pay(s, { phone: '+2348031130002', status: 'success' });
+      await q(`UPDATE public.payments SET confirmation_processing_at = now() - interval '1 minute', confirmation_claim_token = gen_random_uuid() WHERE id = $1`, [p]);
+      expect(await as('service_role', ERASE, [s, '2348031130002'])).toMatchObject({ ok: false, code: '55006' });
+      expect(await contactKeys(p)).toEqual(CONTACT);
+      await q(`UPDATE public.payments SET confirmation_processing_at = now() - interval '6 minutes' WHERE id = $1`, [p]);
+      expect(await erase(s, '2348031130002')).toBe(1);
+      expect(await contactKeys(p)).toEqual([]);
+    });
+
+    it('erases once the confirmation has been sent, or once a terminal reason is set', async () => {
+      const s = await shop(owner);
+      const sent = await pay(s, { phone: '+2348031130003', status: 'success' });
+      const ended = await pay(s, { phone: '+2348031130003', status: 'success' });
+      await inFlightManifest(sent); await inFlightManifest(ended);
+      await q(`UPDATE public.payments SET confirmation_sent_at = now() WHERE id = $1`, [sent]);
+      await q(`UPDATE public.payments SET confirmation_terminal_reason = 'not_deliverable' WHERE id = $1`, [ended]);
+      expect(await erase(s, '2348031130003')).toBe(2);
+    });
+
+    it('waits for a confirmation holding the payment row, then refuses once it has written its manifest', async () => {
+      const s = await shop(owner);
+      const p = await pay(s, { phone: '+2348031130004', status: 'success' });
+      // A confirmation worker: it locks the payment row as claim_payment_confirmation and
+      // initialize_terminal_effects do, and writes its manifest before committing.
+      const worker = await pool.connect();
+      try {
+        await worker.query('BEGIN');
+        await worker.query(`SELECT 1 FROM public.payments WHERE id = $1 FOR UPDATE`, [p]);
+        const erasing = as('service_role', ERASE, [s, '2348031130004']);
+        await new Promise((r) => setTimeout(r, 300)); // the erase is now waiting on the row lock
+        await worker.query(`INSERT INTO public.payment_terminal_manifests (payment_id, initialization_state, expected_effect_count,
+          expected_semantic_hash, initialized_at) VALUES ($1, 'initialized', 4, 'test', now())`, [p]);
+        await worker.query('COMMIT');
+        expect(await erasing).toMatchObject({ ok: false, code: '55006' });
+      } finally { worker.release(); }
+      expect(await contactKeys(p)).toEqual(CONTACT);
     });
   });
 

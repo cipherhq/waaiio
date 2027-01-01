@@ -11,6 +11,12 @@
 -- Returns the number of payments changed. Matching is exact: the normalized digits (at most one leading
 -- "+" removed) must equal the stored phone with or without "+"; no LIKE or partial match. Rejects a phone
 -- that is not 6 to 15 digits.
+-- Ask to wait (Owner decision 2027-01-01, #1780): it refuses, changing nothing, while one of those
+-- payments is still being confirmed: neither confirmation_sent_at nor a terminal reason, and either a
+-- confirmation manifest or a confirmation claim from the last 5 minutes (the claim lease). It first locks
+-- the matching rows (FOR UPDATE, the lock the confirmation claim and manifest set-up also take), then
+-- checks, then erases, so a confirmation cannot start between the check and the erase. Erasing the
+-- typed email while a confirmation is in flight would change its step list and break its retries.
 -- Rollback: docs/ops/722-scan-to-pay-contact-erase-rollback.sql drops the function.
 BEGIN;
 
@@ -22,6 +28,25 @@ DECLARE
 BEGIN
   IF p_business_id IS NULL OR bare !~ '^[0-9]{6,15}$' THEN
     RAISE EXCEPTION 's2p_erase_refused: invalid_request' USING ERRCODE = '22023';
+  END IF;
+  -- Lock first, then check with a fresh snapshot (a new statement), then erase under the same locks.
+  PERFORM 1 FROM public.payments p
+   WHERE p.business_id = p_business_id
+     AND p.metadata ? 'payment_link_id'
+     AND p.metadata->>'customer_phone' IN (bare, '+' || bare)
+   ORDER BY p.id
+     FOR UPDATE;
+  IF EXISTS (
+    SELECT 1 FROM public.payments p
+     WHERE p.business_id = p_business_id
+       AND p.metadata ? 'payment_link_id'
+       AND p.metadata->>'customer_phone' IN (bare, '+' || bare)
+       AND p.confirmation_sent_at IS NULL
+       AND p.confirmation_terminal_reason IS NULL
+       AND (EXISTS (SELECT 1 FROM public.payment_terminal_manifests m WHERE m.payment_id = p.id)
+            OR p.confirmation_processing_at > pg_catalog.now() - interval '5 minutes')
+  ) THEN
+    RAISE EXCEPTION 's2p_erase_refused: confirmation_in_flight' USING ERRCODE = '55006';
   END IF;
   UPDATE public.payments p
      SET metadata = p.metadata - ARRAY['customer_name', 'customer_phone', 'customer_email']

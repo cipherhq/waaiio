@@ -98,6 +98,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Scan to Pay payments (#1764, Owner 2027-01-01 "Clear on request"): remove only the customer's
+    // name, phone and email from this shop's Scan to Pay payment metadata (M722). Amounts,
+    // references, status and fee records stay. It is the first write: M722 locks the payments and
+    // re-checks "Ask to wait" itself, so a confirmation that starts after the check above still
+    // stops the delete here, before anything has changed. It also runs before the profile's phone
+    // is replaced, so after a failure the shop can still find this customer by their number and
+    // retry (every step can run again). It takes the digits worked out above.
+    counts.scan_to_pay_payments = 0;
+    if (s2pDigits) {
+      const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
+        p_business_id: businessId,
+        p_phone: s2pDigits,
+      });
+      if (s2pError?.code === '55006') {
+        return NextResponse.json(
+          { error: 'A payment from this customer is still being confirmed. Try again in a few minutes.' },
+          { status: 409 },
+        );
+      }
+      if (s2pError) {
+        logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+      }
+      counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
+    }
+
     // Waaiio Delivery (M604): erase the drop-off text, notes and point on this
     // customer's delivery records and quotes here first. Its address guard then
     // lets the order update below clear delivery_address.
@@ -129,24 +155,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
     }
     counts.orders = orderData?.length ?? 0;
-
-    // Scan to Pay payments (#1764, Owner 2027-01-01 "Clear on request"): remove only the customer's
-    // name, phone and email from this shop's Scan to Pay payment metadata (M722). Amounts,
-    // references, status and fee records stay. It runs before the profile's phone is replaced
-    // below, so after a failure the shop can still find this customer by their number and retry
-    // (every step can run again). It takes the digits worked out above.
-    counts.scan_to_pay_payments = 0;
-    if (s2pDigits) {
-      const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
-        p_business_id: businessId,
-        p_phone: s2pDigits,
-      });
-      if (s2pError) {
-        logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
-        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-      }
-      counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
-    }
 
     // 1. Anonymize customer_profiles
     const { data: profileData } = await service

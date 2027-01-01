@@ -112,7 +112,7 @@ describe('customer delete clears order contact fields (item 42)', () => {
     const res = await post('2348031234567');
     expect(res.status).toBe(500);
     expect((await res.json()).success).toBeUndefined();
-    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update']);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_erase_scan_to_pay_contacts', 'rpc.svc_wdq_erase_customer', 'orders.update']);
     expect(m.audit).not.toHaveBeenCalled();
   });
 
@@ -137,7 +137,7 @@ describe('customer delete clears order contact fields (item 42)', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).anonymized.orders).toBe(1);
     expect(m.calls.map((c) => `${c.table}.${c.op}`).slice(0, 5))
-      .toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update', 'rpc.svc_erase_scan_to_pay_contacts', 'customer_profiles.update']);
+      .toEqual(['orders.select', 'rpc.svc_erase_scan_to_pay_contacts', 'rpc.svc_wdq_erase_customer', 'orders.update', 'customer_profiles.update']);
   });
 
   // PR #1319 review A P2-3: the M604 address guard lets the order address be cleared only after the Waaiio Delivery
@@ -164,7 +164,7 @@ describe('customer delete clears order contact fields (item 42)', () => {
     m.results['rpc.svc_wdq_erase_customer'] = { data: null, error: { message: 'boom' } };
     const res = await post('2348031234567');
     expect(res.status).toBe(500);
-    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_wdq_erase_customer']);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_erase_scan_to_pay_contacts', 'rpc.svc_wdq_erase_customer']);
     expect(m.audit).not.toHaveBeenCalled();
   });
 
@@ -186,23 +186,29 @@ describe('customer delete clears Scan to Pay contact details (#1764)', () => {
     expect(res.status).toBe(200);
     expect(s2pCall()!.payload).toEqual({ p_business_id: 'biz-1', p_phone: '2348031234567' });
     expect((await res.json()).anonymized.scan_to_pay_payments).toBe(2);
-    // It runs after the orders step and before the profile's phone is replaced (so a failed run can
-    // still be retried from the dashboard, which finds the customer by the profile's phone).
+    // It is the first write (right after the open-order read), so M722's own in-flight refusal stops
+    // the delete before anything changes, and a failed run can still be retried from the dashboard.
     const order = m.calls.map((c) => `${c.table}.${c.op}`);
-    const at = order.indexOf('rpc.svc_erase_scan_to_pay_contacts');
-    expect(order.indexOf('orders.update')).toBeLessThan(at);
-    expect(at).toBeLessThan(order.indexOf('customer_profiles.update'));
+    expect(order.slice(0, 2)).toEqual(['orders.select', 'rpc.svc_erase_scan_to_pay_contacts']);
     expect(m.audit).toHaveBeenCalledTimes(1);
     expect(m.audit.mock.calls[0][1].changes.anonymized_records.scan_to_pay_payments).toBe(2);
   });
 
-  it('reports a failure before the profile, bookings, chats or sessions change, when the erase errors', async () => {
+  it('reports a failure before anything changes, when the erase errors', async () => {
     m.results['rpc.svc_erase_scan_to_pay_contacts'] = { data: null, error: { message: 'boom' } };
     const res = await post('2348031234567');
     expect(res.status).toBe(500);
     expect((await res.json()).success).toBeUndefined();
-    expect(m.calls.map((c) => `${c.table}.${c.op}`))
-      .toEqual(['orders.select', 'rpc.svc_wdq_erase_customer', 'orders.update', 'rpc.svc_erase_scan_to_pay_contacts']);
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_erase_scan_to_pay_contacts']);
+    expect(m.audit).not.toHaveBeenCalled();
+  });
+
+  it('asks to wait, with nothing changed, when M722 itself finds a confirmation in flight (it started after the first check)', async () => {
+    m.results['rpc.svc_erase_scan_to_pay_contacts'] = { data: null, error: { code: '55006', message: 's2p_erase_refused: confirmation_in_flight' } };
+    const res = await post('2348031234567');
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'A payment from this customer is still being confirmed. Try again in a few minutes.' });
+    expect(m.calls.map((c) => `${c.table}.${c.op}`)).toEqual(['orders.select', 'rpc.svc_erase_scan_to_pay_contacts']);
     expect(m.audit).not.toHaveBeenCalled();
   });
 
