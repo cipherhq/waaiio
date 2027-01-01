@@ -324,7 +324,9 @@ export default function ClassesPage() {
     setCreateError(null);
 
     try {
-      const priceNum = Math.round(parseFloat(newClass.price) * 100) || 0;
+      // #1716: class prices are whole currency units (services.price is an integer), rounded as the
+      // Services page does; WhatsApp and checkout use them as-is.
+      const priceNum = Math.round(parseFloat(newClass.price)) || 0;
       const durationNum = parseInt(newClass.duration) || 60;
       const capacityNum = parseInt(newClass.capacity) || 10;
 
@@ -370,7 +372,7 @@ export default function ClassesPage() {
     setEditForm({
       name: cls.name,
       description: cls.description || '',
-      price: (cls.price / 100).toString(),
+      price: cls.price.toString(),
       duration: (cls.duration_minutes || 60).toString(),
       capacity: (cls.max_capacity || 10).toString(),
     });
@@ -389,7 +391,7 @@ export default function ClassesPage() {
         body: JSON.stringify({
           name: editForm.name.trim(),
           description: editForm.description.trim() || null,
-          price: Math.round(parseFloat(editForm.price) * 100) || 0,
+          price: Math.round(parseFloat(editForm.price)) || 0,
           durationMinutes: parseInt(editForm.duration) || 60,
           maxCapacity: parseInt(editForm.capacity) || 10,
         }),
@@ -1006,7 +1008,7 @@ function ClassesTab({
 
           <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-gray-600 dark:text-gray-300">
             <span className="font-medium">
-              {formatCurrency(cls.price / 100, countryCode)}
+              {formatCurrency(cls.price, countryCode)}
             </span>
             {cls.duration_minutes && (
               <span className="text-gray-400 dark:text-gray-500">
@@ -1257,7 +1259,7 @@ function CreateClassDialog({
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step="1"
                 value={newClass.price}
                 onChange={(e) => setNewClass((p) => ({ ...p, price: e.target.value }))}
                 placeholder="0.00"
@@ -1433,7 +1435,7 @@ function EditClassDialog({
               <input
                 type="number"
                 min="0"
-                step="0.01"
+                step="1"
                 value={form.price}
                 onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))}
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
@@ -1872,7 +1874,7 @@ function SessionDetailDialog({
                   <div>
                     <p className="text-gray-500 dark:text-gray-400">Price</p>
                     <p className="font-medium text-gray-900 dark:text-gray-100">
-                      {formatCurrency(session.services.price / 100, countryCode)}
+                      {formatCurrency(session.services.price, countryCode)}
                     </p>
                   </div>
                 )}
