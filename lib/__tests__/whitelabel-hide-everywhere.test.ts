@@ -35,17 +35,15 @@ const NOT_SHOP_FACING: Record<string, string> = {
   'app/api/whatsapp/flow-callback/onboarding.ts': 'welcome email to a new merchant from Waaiio itself',
   'lib/email/partner-templates.ts': 'reseller (partner) programme emails, not a shop customer',
   'app/dashboard/broadcasts/page.tsx': 'preview of the Meta template, whose footer Meta fixes',
-  'lib/channels/capability-template-definitions.ts': 'Meta template definitions (fixed footer)',
-  'lib/channels/provision-templates.ts': 'Meta template definitions (fixed footer)',
-  'lib/channels/shared-approved-template-reference.ts': 'Meta template definitions (fixed footer)',
-  'lib/channels/template-v2-definitions.ts': 'Meta template definitions (fixed footer)',
 };
+/** Meta template definitions: Meta fixes a template's footer, so it cannot follow a shop's switch. */
+const isMetaTemplateDefinition = (text: string) => /type: 'FOOTER'|FOOTER\(/.test(text);
 const SWITCH = /isBusinessWhiteLabel|getPoweredBy|is_?[wW]hitelabel|\.whitelabel\b|whiteLabel|useShopWhiteLabel|lookupBusinessWhiteLabel/;
 
 describe('white-label: hide it everywhere (Owner 2027-01-01)', () => {
   it('every file that writes "Powered by Waaiio" checks the shop switch, or is listed with a reason', () => {
     const unchecked = SOURCES.filter(f =>
-      !f.rel.startsWith('app/(marketing)/') && !(f.rel in NOT_SHOP_FACING)
+      !f.rel.startsWith('app/(marketing)/') && !(f.rel in NOT_SHOP_FACING) && !isMetaTemplateDefinition(f.text)
       && f.text.split('\n').some(l => /Powered by (Waaiio|waaiio\.com)|powered by Waaiio/.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l))
       && !SWITCH.test(f.text),
     ).map(f => f.rel);
