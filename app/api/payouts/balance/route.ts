@@ -114,8 +114,16 @@ export async function GET(request: NextRequest) {
       .filter(r => { const id = refundBookingId(r); return !(id && droppedBookings.has(id)); })
       .filter(r => { const { id, order } = refundOrder(r); return refundComesOffOrderRevenue(order, id); })
       .reduce((sum, r) => sum + Number(r.amount || 0), 0);
+    // #1760 S15 (Owner Q2 = B): Scan to Pay payments count in total revenue, once each, at the
+    // amount the customer paid. A refunded one is counted here and its refund comes off above
+    // (it has no booking or order, so refundComesOffOrderRevenue keeps it). Unlike the reads
+    // above, a failed read is an error, never a lower total.
+    const scanToPayGross = await sumScanToPayRevenue(supabase, businessId);
+    if (scanToPayGross === null) {
+      return NextResponse.json({ error: 'Failed to fetch balance' }, { status: 500 });
+    }
     // total_revenue: all completed business revenue regardless of custody (display only)
-    const total_revenue = bookingGross + orderGross + invoiceGross - totalRefunds;
+    const total_revenue = bookingGross + orderGross + invoiceGross + scanToPayGross - totalRefunds;
 
     // Payout basis: already-paid and pending payouts (shared across both modes)
     // Adjustments: fetch ALL for the lifetime balance, unapplied-only for display.
@@ -230,5 +238,40 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logger.error('Balance error:', (error as Error).message);
     return NextResponse.json({ error: 'Failed to calculate balance' }, { status: 500 });
+  }
+}
+
+/**
+ * #1760 S15: the sum of this business's successful (or since refunded) Scan to Pay payments:
+ * rows with a payment link and no booking, order, invoice, reservation or campaign. Read with the
+ * owner's own client (policy "Owners view payments by business", M244). Null on a read error.
+ */
+async function sumScanToPayRevenue(
+  supabase: Awaited<ReturnType<typeof createClient>>, businessId: string,
+): Promise<number | null> {
+  const PAGE = 1000;
+  let total = 0;
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('payments')
+      .select('id, amount')
+      .eq('business_id', businessId)
+      .in('status', ['success', 'refunded'])
+      .not('metadata->>payment_link_id', 'is', null)
+      .is('metadata->>order_id', null)
+      .is('booking_id', null)
+      .is('order_id', null)
+      .is('invoice_id', null)
+      .is('reservation_id', null)
+      .is('campaign_id', null)
+      .order('id')
+      .range(from, from + PAGE - 1);
+    if (error) {
+      logger.error('[PAYOUTS] Scan to Pay revenue read failed', { business_id: businessId });
+      return null;
+    }
+    const rows = data || [];
+    total += rows.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    if (rows.length < PAGE) return total;
   }
 }

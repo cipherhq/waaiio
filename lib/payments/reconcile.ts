@@ -179,7 +179,7 @@ export async function reconcilePayment(
 
   const processPayment = async (
     sb: SupabaseClient,
-    pay: { id: string; amount: number; booking_id: string | null; invoice_id: string | null; campaign_id: string | null; reservation_id: string | null; order_id: string | null; metadata: Record<string, unknown> | null; gateway_fee: number; claim_token?: string; late_context?: LateRecordContext },
+    pay: { id: string; amount: number; business_id?: string | null; booking_id: string | null; invoice_id: string | null; campaign_id: string | null; reservation_id: string | null; order_id: string | null; metadata: Record<string, unknown> | null; gateway_fee: number; claim_token?: string; late_context?: LateRecordContext },
   ): Promise<FinalizationResult> => {
     return processSuccessfulPayment(sb, pay);
   };
