@@ -10,6 +10,7 @@ import { storedPaymentChannels, withAlwaysOnPaystackChannels } from '@/lib/payme
 import { mayFallbackFromLegacyPaymentMethodTypes } from '@/lib/payments/stripe-checkout-failure';
 import { normalizePaystackGatewayFee, type ProviderVerificationOutcome } from '@/lib/payments/provider-adapters';
 import { verifiedProviderConfig } from './web-bank-provider-config';
+import { webOrderPageHref } from './shop-url';
 import { bankRpc, managedBankAdmissionEnabled, managedScope, type ManagedAccess } from './web-bank-service';
 
 type Gateway = 'paystack' | 'stripe';
@@ -244,7 +245,8 @@ export async function launchManagedCard(service: SupabaseClient, access: Extract
   const phone = canonicalSavedCardPhone(dispatch.verified_phone);
   if (!phone) return null;
   const email = dispatch.verified_email && !isReservedEmailDomain(dispatch.verified_email) ? dispatch.verified_email : internalPaymentEmailAlias(phone);
-  const callback = `${canonicalPublicOrigin()}/order/${tender.order_id}`;
+  // #1742: back to the shop domain's order page, where the order's receipt cookie lives.
+  const callback = webOrderPageHref(tender.order_id, canonicalPublicOrigin());
   let reference: string, url: string, accessCode: string | null = null;
   if (route.gateway === 'paystack') {
     const r = route.route;

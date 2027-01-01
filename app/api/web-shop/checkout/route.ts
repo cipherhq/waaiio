@@ -215,9 +215,12 @@ export async function POST(request: NextRequest) {
   }
 }
 
+/**
+ * #1742: a same-host path, so the customer stays on the domain they checked out on (waaiio.shop or
+ * the app domain). The order's receipt cookie is host-only, set by this response on this host.
+ */
 function orderPageUrl(orderId: string): string {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com';
-  return `${appUrl}/order/${orderId}`;
+  return `/order/${orderId}`;
 }
 
 /** Card payment for a pending web order (new, or a repeat submit of the same verified checkout). */
