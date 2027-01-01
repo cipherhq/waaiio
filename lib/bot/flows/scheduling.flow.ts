@@ -4623,6 +4623,10 @@ export const schedulingFlow: FlowDefinition = {
         if (input === 'chat_with_biz') {
           return { valid: true, data: { _chat_with_biz: true } };
         }
+        // "Join Waitlist" on the class-full offer: the same key select_date sets (#1778)
+        if (input === 'wl_join') {
+          return { valid: true, data: { _join_waitlist: true } };
+        }
         if (input === 'cancel_booking' || input === 'go_back') {
           // Cancel only if booking is still pending/unpaid — CAS-style guard
           // prevents overwriting a booking that Payment Authority already confirmed.
@@ -4671,6 +4675,8 @@ export const schedulingFlow: FlowDefinition = {
         }
         // Cancelled booking — end flow
         if (d._action === 'cancel') return 'select_capability';
+        // Class full → "Join Waitlist" (#1778), as select_date.next does
+        if (d._join_waitlist) return 'waitlist_join';
         // After accepting/cancelling terms via fallback T&C gate, re-enter to proceed.
         // _terms_loop_consumed prevents infinite loop (matches ticketing/payment/ordering/reservation).
         if (d._terms_accepted || d._terms_cancelled) {
