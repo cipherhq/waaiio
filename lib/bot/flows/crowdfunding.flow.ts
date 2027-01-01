@@ -488,7 +488,7 @@ const donationPaymentStep: FlowStepConfig = {
         ctx.business.subscription_tier,
       );
       if (!tierResult.allowed) {
-        return [{ type: 'text', text: await ctx.t('This account has reached its monthly limit. Please contact the business owner.') }];
+        return [{ type: 'text', text: await ctx.t('⚠️ This account has reached its monthly limit.\n💬 Please contact the business owner.') }];
       }
       if (tierResult.softBlock) {
         createNotification(ctx.supabase, {
@@ -565,7 +565,7 @@ const donationPaymentStep: FlowStepConfig = {
           countryCode: country,
           transferExpiryHours: ps.transfer_expiry_hours,
         });
-        if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+        if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
         sd.bank_transfer_reference = transferRef;
         sd.bank_transfer_offered = true;
         sd.bank_transfer_amount = amount;
@@ -619,7 +619,7 @@ const donationPaymentStep: FlowStepConfig = {
         transferExpiryHours: ps.transfer_expiry_hours,
         metadata: { online_payment_reference: result.reference },
       });
-      if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+      if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
       sd.bank_transfer_reference = transferRef;
       sd.bank_transfer_offered = true;
       sd.bank_transfer_amount = amount;
@@ -830,7 +830,7 @@ const awaitDonationPaymentStep: FlowStepConfig = {
             .eq('reference_code', sd.bank_transfer_reference as string);
         }
       }
-      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Donation to *${ctx.business?.name || 'organization'}* cancelled. Send *Hi* to start over.`) });
+      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`❌ Donation to *${ctx.business?.name || 'organization'}* cancelled.\n👉 Send *Hi* to start over.`) });
       return { valid: true, data: { _action: 'cancel' } };
     }
 

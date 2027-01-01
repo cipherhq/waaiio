@@ -142,7 +142,7 @@ export function noSecondChargeChatText(
 ): string {
   if (kind === 'payment_review') return lw18(p);
   const { heading, body } = lw3(reason, p);
-  return `${heading}. ${body.replace(`Order ${p.ref}`, `Order *${p.ref}*`)}`;
+  return `⚠️ *${heading}*\n\n${body.replace(`Order ${p.ref}`, `Order *${p.ref}*`)}`;
 }
 
 /**

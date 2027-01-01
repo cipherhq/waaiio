@@ -783,7 +783,7 @@ export const orderingFlow: FlowDefinition = {
         }
 
         if (input === 'cancel_order') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Order cancelled.\n👉 Send *Hi* to start over.') });
           return { valid: true, data: { _cancel_order: true } };
         }
 
@@ -927,7 +927,7 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _axis_recovery: 'browse_more' } };
         }
         if (input === 'cancel_order') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Order cancelled.\n👉 Send *Hi* to start over.') });
           return { valid: true, data: { _axis_recovery: 'cancel' } };
         }
 
@@ -1050,7 +1050,7 @@ export const orderingFlow: FlowDefinition = {
           return { valid: true, data: { _variant_action: 'retry' } };
         }
         if (input === 'cancel_order') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Order cancelled. Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Order cancelled.\n👉 Send *Hi* to start over.') });
           return { valid: true, data: { _variant_action: 'cancel' } };
         }
         return { valid: false, errorMessage: 'Please tap *Try Another* or *Cancel*.' };
@@ -1947,7 +1947,7 @@ export const orderingFlow: FlowDefinition = {
         if (ctx.session.session_data._promo_action === 'applied' && ctx.session.session_data.promo_code) {
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
           const discount = ctx.session.session_data.discount_amount as number;
-          const text = await ctx.t(`Promo code *${ctx.session.session_data.promo_code}* verified! ${formatCurrency(discount, cc)} discount will be applied at checkout.`);
+          const text = await ctx.t(`✅ Promo code *${ctx.session.session_data.promo_code}* verified!\n🏷️ ${formatCurrency(discount, cc)} discount will be applied at checkout.`);
           if (ctx.deferredTransitionMessages) ctx.deferredTransitionMessages.push({ type: 'text', text });
           else await ctx.sender.sendText({ to: ctx.from, text });
         }
@@ -2019,7 +2019,7 @@ export const orderingFlow: FlowDefinition = {
         if (ctx.session.session_data.promo_code) {
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
           const discount = ctx.session.session_data.discount_amount as number;
-          const text = await ctx.t(`Promo code *${ctx.session.session_data.promo_code}* verified! ${formatCurrency(discount, cc)} discount will be applied at checkout.`);
+          const text = await ctx.t(`✅ Promo code *${ctx.session.session_data.promo_code}* verified!\n🏷️ ${formatCurrency(discount, cc)} discount will be applied at checkout.`);
           if (ctx.deferredTransitionMessages) ctx.deferredTransitionMessages.push({ type: 'text', text });
           else await ctx.sender.sendText({ to: ctx.from, text });
         }
@@ -3166,7 +3166,7 @@ export const orderingFlow: FlowDefinition = {
 
         if (error || !quote) {
           logger.error('[ORDERING] Quote request creation failed:', error);
-          return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
         }
 
         // Notify business owner
@@ -3231,7 +3231,7 @@ export const orderingFlow: FlowDefinition = {
         if (d.order_id) {
           const { block, error: lateErr } = await findOrderLateBlock(ctx.supabase, d.order_id as string);
           if (lateErr) {
-            return [{ type: 'text', text: 'Something went wrong. Please try again.' }];
+            return [{ type: 'text', text: '⚠️ Something went wrong.\n👉 Please try again.' }];
           }
           if (block) {
             const ref = (d.reference_code as string) || '';
@@ -3291,7 +3291,7 @@ export const orderingFlow: FlowDefinition = {
 
         // ── T&C cancel check (before gate) ──
         if (d._terms_cancelled) {
-          return [{ type: 'text', text: 'No problem! Your order has been cancelled. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '👍 No problem! Your order has been cancelled. Send *Hi* to start over.' }];
         }
 
         // ── T&C gate ──
@@ -3311,7 +3311,7 @@ export const orderingFlow: FlowDefinition = {
             await ctx.supabase.from('bot_sessions').update({ user_id: userId }).eq('id', ctx.session.id);
           }
         }
-        if (!userId) return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+        if (!userId) return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
 
         // CAP-001 Point C: Verify CURRENT capability before CREATE_NEW order
         if (ctx.business) {
@@ -3336,7 +3336,7 @@ export const orderingFlow: FlowDefinition = {
             ctx.business.subscription_tier,
           );
           if (!tierResult.allowed) {
-            return [{ type: 'text', text: await ctx.t('This account has reached its monthly limit. Please contact the business owner.') }];
+            return [{ type: 'text', text: await ctx.t('⚠️ This account has reached its monthly limit.\n💬 Please contact the business owner.') }];
           }
           if (tierResult.softBlock) {
             createNotification(ctx.supabase, {
@@ -3411,7 +3411,7 @@ export const orderingFlow: FlowDefinition = {
 
             if (staleErr) {
               // RPC error — fail closed
-              return [{ type: 'text', text: 'Something went wrong. Send *Hi* to start over.' }];
+              return [{ type: 'text', text: '⚠️ Something went wrong.\n👉 Send *Hi* to start over.' }];
             }
 
             if (staleResult?.cancelled) {
@@ -3439,7 +3439,7 @@ export const orderingFlow: FlowDefinition = {
                     text: `✅ Payment received for order *${existingOrder.reference_code}*! Confirmation arriving shortly. Send *Hi* to start a new order.`,
                   }];
                 } else {
-                  return [{ type: 'text', text: 'Something went wrong with your previous order. Send *Hi* to start over.' }];
+                  return [{ type: 'text', text: '⚠️ Something went wrong with your previous order.\n👉 Send *Hi* to start over.' }];
                 }
               } else if (reason === 'committed_not_cancellable') {
                 // Committed — inconsistent pending+committed: fail closed
@@ -3455,7 +3455,7 @@ export const orderingFlow: FlowDefinition = {
                 }];
               } else {
                 // Unknown reason — fail closed
-                return [{ type: 'text', text: 'Something went wrong with your previous order. Send *Hi* to start over.' }];
+                return [{ type: 'text', text: '⚠️ Something went wrong with your previous order.\n👉 Send *Hi* to start over.' }];
               }
             }
           }
@@ -3505,7 +3505,7 @@ export const orderingFlow: FlowDefinition = {
               d._tax_reconfirm = true; delete d._terms_accepted;
               return [{ type: 'text', text: 'Your order total or tax details changed. Please review and confirm the updated summary.' }];
             }
-            return [{ type: 'text', text: 'Something went wrong on our end creating your order. Send *Hi* to start over.' }];
+            return [{ type: 'text', text: '⚠️ Something went wrong on our end creating your order.\n👉 Send *Hi* to start over.' }];
           }
 
           // Handle semantic errors from create_order_atomic
@@ -3530,7 +3530,7 @@ export const orderingFlow: FlowDefinition = {
               delete d.promo_code_id;
               return [{ type: 'text', text: 'The promo code is no longer valid. Send *Hi* to start over.' }];
             }
-            return [{ type: 'text', text: 'Something went wrong creating your order. Send *Hi* to start over.' }];
+            return [{ type: 'text', text: '⚠️ Something went wrong creating your order.\n👉 Send *Hi* to start over.' }];
           }
 
           order = { id: rpcResult.order_id, reference_code: rpcResult.reference_code };
@@ -4132,7 +4132,7 @@ export const orderingFlow: FlowDefinition = {
             verifiedByOcr: ocrMatches,
           });
           if (!proofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new order.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new order.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 
@@ -4185,7 +4185,7 @@ export const orderingFlow: FlowDefinition = {
             ocrResult: null, verifiedByOcr: false,
           });
           if (!textProofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new order.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new order.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
           await ctx.sender.sendText({

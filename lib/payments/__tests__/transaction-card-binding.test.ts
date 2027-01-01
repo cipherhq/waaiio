@@ -168,7 +168,7 @@ describe('Exact accepted-offer binding at PIN entry', () => {
     const send = vi.fn().mockResolvedValue(undefined);
     await startSavedCardFromPaymentId(db as any, send, phone, session(), paymentId);
     expect(db.rpc).not.toHaveBeenCalled();
-    expect(send).toHaveBeenCalledWith(phone, 'Could not check card setup. Please try again.');
+    expect(send).toHaveBeenCalledWith(phone, '⚠️ Could not check card setup.\n👉 Please try again.');
     expect(mocks.finish).not.toHaveBeenCalled();
   });
 });

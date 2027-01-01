@@ -88,9 +88,12 @@ export async function notifyCustomerChargeFailed(
   const phone = customerPhone.startsWith('+') ? customerPhone.slice(1) : customerPhone;
 
   const messageText =
-    `Your recurring payment of ${formattedAmount} for ${serviceName} at *${businessName}* was not successful. ` +
-    `Please update your payment method or contact the business.\n\n` +
-    `Type *subscriptions* to manage your active subscriptions.`;
+    `⚠️ Your recurring payment was not successful.\n\n` +
+    `🏪 Business: *${businessName}*\n` +
+    `📦 For: ${serviceName}\n` +
+    `💰 Amount: ${formattedAmount}\n\n` +
+    `💳 Please update your payment method or contact the business.\n` +
+    `👉 Type *subscriptions* to manage your active subscriptions.`;
 
   // Find customer email for fallback
   const customerEmail = await findCustomerEmail(supabase, phone, businessId);

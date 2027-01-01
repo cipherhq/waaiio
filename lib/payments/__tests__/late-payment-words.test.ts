@@ -143,7 +143,7 @@ describe('noSecondChargeChatText (F19 chat)', () => {
   });
   it('late → heading + body with the ref bolded', () => {
     const t = noSecondChargeChatText('late', 'order_closed', p);
-    expect(t).toContain('We got your payment, but this order is closed.');
+    expect(t).toContain('⚠️ *We got your payment, but this order is closed*\n\n');
     expect(t).toContain('Order *WA-OR-7777* was not confirmed.');
   });
 });

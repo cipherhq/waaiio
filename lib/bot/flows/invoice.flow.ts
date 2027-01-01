@@ -123,7 +123,7 @@ const invoiceDetailStep: FlowStepConfig = {
       .single();
 
     if (!invoice) {
-      return [{ type: 'text', text: await ctx.t('Invoice not found. Reply *my invoices* to refresh the list.') }];
+      return [{ type: 'text', text: await ctx.t('🔍 Invoice not found.\n👉 Reply *my invoices* to refresh the list.') }];
     }
 
     const { data: items } = await ctx.supabase
@@ -204,7 +204,7 @@ const invoicePayStep: FlowStepConfig = {
 
     if (invoiceError || !invoice) {
       logger.error('[INVOICE] Pay step fetch failed', invoiceError ? { op: 'invoice-pay-fetch' } : undefined);
-      return [{ type: 'text', text: await ctx.t('Invoice not found. Reply *my invoices* to refresh the list.') }];
+      return [{ type: 'text', text: await ctx.t('🔍 Invoice not found.\n👉 Reply *my invoices* to refresh the list.') }];
     }
 
     // Revalidate status — invoice may have changed since the list was shown
@@ -326,7 +326,7 @@ const invoicePayStep: FlowStepConfig = {
             countryCode: cc,
             transferExpiryHours: ps.transfer_expiry_hours,
           });
-          if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+          if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
           sd.bank_transfer_reference = transferRef;
           sd.bank_transfer_offered = true;
           sd.bank_transfer_amount = remainingAmount;
@@ -407,7 +407,7 @@ const invoicePayStep: FlowStepConfig = {
           countryCode: cc,
           transferExpiryHours: ps.transfer_expiry_hours,
         });
-        if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+        if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
         sd.bank_transfer_reference = transferRef;
         sd.bank_transfer_offered = true;
         sd.bank_transfer_amount = remainingAmount;
@@ -523,7 +523,7 @@ const invoicePayStep: FlowStepConfig = {
     }
     if (d._saved_card_cancelled) {
       delete d._saved_card_attempt_ref; // #389 B5: Clear stable ref on cancel
-      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Invoice payment cancelled. Send *Hi* to start over.') });
+      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Invoice payment cancelled.\n👉 Send *Hi* to start over.') });
       return null;
     }
     if (d._skip_saved_card && d._saved_method_id) {
@@ -568,7 +568,7 @@ const awaitInvoicePaymentStep: FlowStepConfig = {
           .update({ status: 'cancelled' })
           .eq('reference_code', sd.bank_transfer_reference as string);
       }
-      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Invoice payment cancelled. Send *Hi* to start over.') });
+      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Invoice payment cancelled.\n👉 Send *Hi* to start over.') });
       return { valid: true, data: { _action: 'cancel' } };
     }
 

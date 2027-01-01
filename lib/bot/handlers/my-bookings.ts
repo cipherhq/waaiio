@@ -158,7 +158,7 @@ export async function handleMyBookings(
       .eq('user_id', session.user_id!)
       .maybeSingle();
     if (!ownedBooking) {
-      await sendText(from, 'Booking not found. Send *my bookings* to try again.');
+      await sendText(from, '🔍 Booking not found.\n👉 Send *my bookings* to try again.');
       return;
     }
     session.session_data.selected_booking_id = bookingId;
@@ -194,7 +194,7 @@ export async function handleMyBookings(
       .or(`guest_phone.eq.${sanitizeFilterValue(phoneP)},guest_phone.eq.${sanitizeFilterValue(phoneN)}`)
       .maybeSingle();
     if (!ownedTicket) {
-      await sendText(from, 'Ticket not found. Send *my bookings* to try again.');
+      await sendText(from, '🔍 Ticket not found.\n👉 Send *my bookings* to try again.');
       return;
     }
     await handleViewTicket(supabase, messageSender, sendText, session, from, ticketId);
@@ -213,7 +213,7 @@ export async function handleMyBookings(
       .or(`guest_phone.eq.${sanitizeFilterValue(phoneP)},guest_phone.eq.${sanitizeFilterValue(phoneN)}`)
       .maybeSingle();
     if (!ownedReservation) {
-      await sendText(from, 'Reservation not found. Send *my bookings* to try again.');
+      await sendText(from, '🔍 Reservation not found.\n👉 Send *my bookings* to try again.');
       return;
     }
     await handleViewReservation(supabase, messageSender, sendText, session, from, reservationId);
@@ -256,7 +256,7 @@ export async function handleMyBookings(
       // If zero rows matched, the reservation doesn't belong to this user or is not cancellable — bail out
       const cancelledRes = updatedRows?.[0];
       if (!cancelledRes) {
-        await sendText(from, 'Reservation not found or cannot be cancelled.');
+        await sendText(from, '❌ Reservation not found or cannot be cancelled.');
         await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
         return;
       }
@@ -389,7 +389,7 @@ export async function handleViewTicket(
     .single();
 
   if (!ticket) {
-    await sendText(from, 'Ticket not found. Send *my bookings* to try again.');
+    await sendText(from, '🔍 Ticket not found.\n👉 Send *my bookings* to try again.');
     return;
   }
 
@@ -441,7 +441,7 @@ export async function handleViewReservation(
     .single();
 
   if (!reservation) {
-    await sendText(from, 'Reservation not found. Send *my bookings* to try again.');
+    await sendText(from, '🔍 Reservation not found.\n👉 Send *my bookings* to try again.');
     return;
   }
 
@@ -509,7 +509,7 @@ export async function handleModifyBooking(
   const bookingId = session.session_data.selected_booking_id as string;
 
   if (!bookingId) {
-    await sendText(from, 'Something went wrong. Send *my bookings* to try again.');
+    await sendText(from, '⚠️ Something went wrong.\n👉 Send *my bookings* to try again.');
     await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
     return;
   }
@@ -523,7 +523,7 @@ export async function handleModifyBooking(
       .single();
 
     if (!booking) {
-      await sendText(from, 'Booking not found. Send *my bookings* to try again.');
+      await sendText(from, '🔍 Booking not found.\n👉 Send *my bookings* to try again.');
       await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
       return;
     }
@@ -580,7 +580,7 @@ export async function handleModifyBooking(
 
     // Only allow cancelling bookings that are pending or confirmed
     if (cancelledBooking && !['pending', 'confirmed'].includes(cancelledBooking.status)) {
-      await sendText(from, 'This booking can no longer be cancelled.');
+      await sendText(from, '❌ This booking can no longer be cancelled.');
       await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
       return;
     }
@@ -667,7 +667,7 @@ export async function handleModifyBooking(
       .single();
 
     if (!booking || !booking.business_id) {
-      await sendText(from, 'Could not load booking details. Send *my bookings* to try again.');
+      await sendText(from, '⚠️ Could not load booking details.\n👉 Send *my bookings* to try again.');
       await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
       return;
     }
@@ -691,7 +691,7 @@ export async function handleModifyBooking(
       .single();
 
     if (!biz) {
-      await sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+      await sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
       await supabase.rpc('deactivate_session_atomic', { p_session_id: session.id });
       return;
     }

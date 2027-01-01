@@ -100,7 +100,7 @@ export async function handleTicketCheckin(
 
     if (updateError) {
       logger.error('[BOT] Ticket check-in UPDATE error:', updateError);
-      await sendText(from, `Something went wrong checking in ticket *${ticketCode}*. Please try again.`);
+      await sendText(from, `⚠️ Something went wrong checking in ticket *${ticketCode}*.\n👉 Please try again.`);
       return;
     }
 
@@ -115,7 +115,7 @@ export async function handleTicketCheckin(
 
       if (reReadError || !current) {
         logger.error('[BOT] Ticket check-in re-read error:', reReadError);
-        await sendText(from, `Something went wrong checking in ticket *${ticketCode}*. Please try again.`);
+        await sendText(from, `⚠️ Something went wrong checking in ticket *${ticketCode}*.\n👉 Please try again.`);
         return;
       }
 
@@ -134,7 +134,7 @@ export async function handleTicketCheckin(
 
       // Unexpected status — fail closed
       logger.error(`[BOT] Ticket check-in unexpected status after race loss: ${current.status}`, { ticketCode, ticketId: ticket.id });
-      await sendText(from, `Something went wrong checking in ticket *${ticketCode}*. Please try again.`);
+      await sendText(from, `⚠️ Something went wrong checking in ticket *${ticketCode}*.\n👉 Please try again.`);
       return;
     }
 
@@ -149,6 +149,6 @@ export async function handleTicketCheckin(
     ].join('\n'));
   } catch (err) {
     logger.error('[BOT] Ticket check-in error:', err);
-    await sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+    await sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
   }
 }

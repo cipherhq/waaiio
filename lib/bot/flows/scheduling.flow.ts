@@ -1534,7 +1534,7 @@ export const schedulingFlow: FlowDefinition = {
           return { valid: true, data: { _staff_action: 'change_date' } };
         }
         if (input === 'cancel_staff') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('No problem! Send *Hi* to explore other options.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('👍 No problem! Send *Hi* to explore other options.') });
           return { valid: true, data: { _staff_action: 'cancel' } };
         }
 
@@ -1932,7 +1932,7 @@ export const schedulingFlow: FlowDefinition = {
         if (ctx.session.session_data._join_waitlist) return 'waitlist_join';
         if (ctx.session.session_data._action === 'cancel') {
           delete ctx.session.session_data._action;
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('No problem! Send *Hi* to explore other options.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('👍 No problem! Send *Hi* to explore other options.') });
           return null; // end session cleanly
         }
         return 'select_staff';
@@ -2059,7 +2059,7 @@ export const schedulingFlow: FlowDefinition = {
         }
         // Handle cancel from fully-booked prompt
         if (input === 'cancel_booking') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('No problem! Send *Hi* to explore other options.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('👍 No problem! Send *Hi* to explore other options.') });
           return { valid: true, data: { _time_action: 'cancel' } };
         }
 
@@ -2342,7 +2342,7 @@ export const schedulingFlow: FlowDefinition = {
         if (ctx.session.session_data._promo_code) {
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
           const discount = ctx.session.session_data._promo_discount as number;
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Promo code *${ctx.session.session_data._promo_code}* verified! ${formatCurrency(discount, cc)} discount will be applied at checkout.`) });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`✅ Promo code *${ctx.session.session_data._promo_code}* verified!\n🏷️ ${formatCurrency(discount, cc)} discount will be applied at checkout.`) });
         }
         return 'select_quantity';
       },
@@ -2417,7 +2417,7 @@ export const schedulingFlow: FlowDefinition = {
         if (ctx.session.session_data._promo_code) {
           const cc = (ctx.business?.country_code || 'NG') as CountryCode;
           const discount = ctx.session.session_data._promo_discount as number;
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Promo code *${ctx.session.session_data._promo_code}* verified! ${formatCurrency(discount, cc)} discount will be applied at checkout.`) });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`✅ Promo code *${ctx.session.session_data._promo_code}* verified!\n🏷️ ${formatCurrency(discount, cc)} discount will be applied at checkout.`) });
         }
         return 'select_quantity';
       },
@@ -2927,7 +2927,7 @@ export const schedulingFlow: FlowDefinition = {
         });
         delete d._intake_force_new;
         if (!opened) {
-          return [{ type: 'buttons', body: 'We could not create your form link just now. Tap "Send a new link" to try again.', buttons }];
+          return [{ type: 'buttons', body: '⚠️ We could not create your form link just now.\n👉 Tap "Send a new link" to try again.', buttons }];
         }
         d._intake_id = opened.intakeId;
         d._intake_key = cfg.key;
@@ -3137,7 +3137,7 @@ export const schedulingFlow: FlowDefinition = {
     {
       id: 'collect_other_name',
       async prompt(): Promise<PromptMessage[]> {
-        return [{ type: 'text', text: "What's the guest's name?" }];
+        return [{ type: 'text', text: "👤 What's the guest's name?" }];
       },
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         if (!input.trim() || input.trim().length < 2) {
@@ -3510,7 +3510,7 @@ export const schedulingFlow: FlowDefinition = {
               return [{ type: 'text', text: await ctx.t('Sorry, that time slot is no longer available. Send *Hi* to pick a different time.') }];
             }
             logger.withContext({ op: 'scheduling.reschedule-rpc', reason }).error('[SCHEDULING] Atomic reschedule failed');
-            return [{ type: 'text', text: 'Something went wrong on our end. Send *Hi* to start over.' }];
+            return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
           }
 
           // #963: a pending after-booking form link now lasts until the new start.
@@ -3711,7 +3711,7 @@ export const schedulingFlow: FlowDefinition = {
         }
         // ── T&C cancel check (before gate) ──
         if (d._terms_cancelled) {
-          return [{ type: 'text', text: 'No problem! Your booking has been cancelled. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '👍 No problem! Your booking has been cancelled. Send *Hi* to start over.' }];
         }
 
         // ── T&C gate (before creating record) ──
@@ -3732,7 +3732,7 @@ export const schedulingFlow: FlowDefinition = {
             ctx.business.subscription_tier,
           );
           if (!tierResult.allowed) {
-            return [{ type: 'text', text: await ctx.t('This account has reached its monthly limit. Please contact the business owner.') }];
+            return [{ type: 'text', text: await ctx.t('⚠️ This account has reached its monthly limit.\n💬 Please contact the business owner.') }];
           }
           if (tierResult.softBlock) {
             createNotification(ctx.supabase, {
@@ -4267,7 +4267,7 @@ export const schedulingFlow: FlowDefinition = {
                 countryCode: cc2,
                 transferExpiryHours: ps.transfer_expiry_hours,
               });
-              if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+              if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
               d.bank_transfer_reference = transferRef;
               d.bank_transfer_offered = true;
               d.bank_transfer_amount = totalDeposit;
@@ -4362,7 +4362,7 @@ export const schedulingFlow: FlowDefinition = {
               countryCode: cc2,
               transferExpiryHours: ps.transfer_expiry_hours,
             });
-            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
             d.bank_transfer_reference = transferRef;
             d.bank_transfer_offered = true;
             d.bank_transfer_amount = totalDeposit;
@@ -4639,7 +4639,7 @@ export const schedulingFlow: FlowDefinition = {
               }
             }
           }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Booking cancelled. Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Booking cancelled.\n👉 Send *Hi* to start over.') });
           // Rules "Booking Cancelled" + Sequences "After Cancellation" (Owner Q3): only when the
           // guarded update above really cancelled it, so a repeat tap fires nothing.
           if (bookingCancelledNow && ctx.business?.id) {
@@ -4778,7 +4778,7 @@ export const schedulingFlow: FlowDefinition = {
               await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('🔒 Too many wrong attempts. Card locked for 30 minutes. Type *remove card* to delete and re-save.') });
               return { valid: true, data: { _skip_saved_card: true, _awaiting_card_pin: false } };
             }
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Wrong PIN. ${pinResult.attemptsRemaining} attempt${pinResult.attemptsRemaining !== 1 ? 's' : ''} remaining. Try again:`) });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`⚠️ Wrong PIN. ${pinResult.attemptsRemaining} attempt${pinResult.attemptsRemaining !== 1 ? 's' : ''} remaining.\n🔐 Try again:`) });
             return { valid: false };
           }
 
@@ -4970,7 +4970,7 @@ export const schedulingFlow: FlowDefinition = {
 
             if (cancelErr) {
               // DB error — do not claim cancellation or cancel transfers
-              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Something went wrong. Please try again.') });
+              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⚠️ Something went wrong.\n👉 Please try again.') });
               return { valid: false, errorMessage: '' };
             }
 
@@ -4979,7 +4979,7 @@ export const schedulingFlow: FlowDefinition = {
               const { data: bk, error: readErr } = await ctx.supabase.from('bookings')
                 .select('status, deposit_status').eq('id', bookingId).single();
               if (readErr) {
-                await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Something went wrong. Please try again.') });
+                await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⚠️ Something went wrong.\n👉 Please try again.') });
                 return { valid: false, errorMessage: '' };
               }
               if (bk?.deposit_status === 'paid' || bk?.status === 'confirmed') {
@@ -4997,7 +4997,7 @@ export const schedulingFlow: FlowDefinition = {
           }
           await ctx.sender.sendText({
             to: ctx.from,
-            text: await ctx.t(`Booking at *${ctx.business?.name || 'business'}* has been cancelled.\n\nSend *Hi* to start over.`),
+            text: await ctx.t(`❌ Booking at *${ctx.business?.name || 'business'}* has been cancelled.\n\nSend *Hi* to start over.`),
           });
           return { valid: true, data: { _action: 'cancel' } };
         }
@@ -5023,7 +5023,7 @@ export const schedulingFlow: FlowDefinition = {
             verifiedByOcr: ocrMatches,
           });
           if (!proofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new booking.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new booking.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 
@@ -5081,7 +5081,7 @@ export const schedulingFlow: FlowDefinition = {
             ocrResult: null, verifiedByOcr: false,
           });
           if (!textProofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new booking.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new booking.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 

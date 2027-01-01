@@ -335,6 +335,6 @@ describe('Structural supplemental', () => {
   });
 
   it('cancel uses ctx.t() for message', () => {
-    expect(orderingSource).toContain("await ctx.t('Order cancelled.");
+    expect(orderingSource).toContain("await ctx.t('❌ Order cancelled.");
   });
 });

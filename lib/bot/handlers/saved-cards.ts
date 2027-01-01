@@ -70,7 +70,7 @@ export async function handleSaveCard(
   const { canonicalSavedCardPhone } = await import('@/lib/payments/saved-card-compat');
   const phoneP = canonicalSavedCardPhone(from);
   if (!phoneP) {
-    await sendText(from, 'Invalid phone number. Cannot save card.');
+    await sendText(from, '⚠️ Invalid phone number. Cannot save card.');
     return;
   }
   // E3/F4: Customer-bound latest-payment locator — profile lookup owned by locator
@@ -192,7 +192,7 @@ export async function handleRemoveCard(
   const { canonicalSavedCardPhone } = await import('@/lib/payments/saved-card-compat');
   const phoneP = canonicalSavedCardPhone(from);
   if (!phoneP) {
-    await sendText(from, 'Invalid phone number.');
+    await sendText(from, '⚠️ Invalid phone number.');
     return;
   }
   const phoneN = phoneP.slice(1);
@@ -209,7 +209,7 @@ export async function handleRemoveCard(
     'ambiguous_credential_state', 'byo_paystack_credential_unavailable'];
   if (scope && !scope.eligible && unknownAccount.includes(scope.reason)) {
     // Account unknown (lookup failed): never fall back to deleting the shared card.
-    await sendText(from, 'Could not check your saved card. Please try again.');
+    await sendText(from, '⚠️ Could not check your saved card.\n👉 Please try again.');
     return;
   }
   const { data: paystackDeleted } = await withSavedCardScope(supabase
@@ -222,7 +222,7 @@ export async function handleRemoveCard(
 
   if (paystackDeleted && paystackDeleted.length > 0) {
     const card = paystackDeleted[0];
-    await sendText(from, `Card removed: ${((card.card_brand as string) || 'Card').toUpperCase()} ****${(card.card_last4 as string) || '****'}\n\nYou'll need to enter card details for future payments.`);
+    await sendText(from, `✅ Card removed: ${((card.card_brand as string) || 'Card').toUpperCase()} ****${(card.card_last4 as string) || '****'}\n\n💳 You'll need to enter card details for future payments.`);
     return;
   }
 
@@ -246,11 +246,11 @@ export async function handleRemoveCard(
     const result = revokeResult as Record<string, unknown> | null;
     if (!result?.revoked) {
       // Revoke failed — do NOT tell customer card was removed
-      await sendText(from, 'Could not remove card. Please try again.');
+      await sendText(from, '⚠️ Could not remove card.\n👉 Please try again.');
       return;
     }
 
-    await sendText(from, `Card removed: ${((result.card_brand as string) || 'Card').toUpperCase()} ****${(result.card_last4 as string) || '****'}\n\nYou'll need to enter card details for future payments.`);
+    await sendText(from, `✅ Card removed: ${((result.card_brand as string) || 'Card').toUpperCase()} ****${(result.card_last4 as string) || '****'}\n\n💳 You'll need to enter card details for future payments.`);
     return;
   }
 

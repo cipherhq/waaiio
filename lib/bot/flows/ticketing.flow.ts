@@ -263,7 +263,7 @@ export const ticketingFlow: FlowDefinition = {
           return { valid: true, data: { _ticket_type_action: 'back_to_events' } };
         }
         if (input === 'cancel_tickets') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('No problem! Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('👍 No problem! Send *Hi* to start over.') });
           return { valid: true, data: { _ticket_type_action: 'cancel' } };
         }
 
@@ -492,7 +492,7 @@ export const ticketingFlow: FlowDefinition = {
       },
       async next(ctx: FlowContext) {
         if (ctx.session.session_data._action === 'cancel') {
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Ticket order cancelled. Send *Hi* to start over.') });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Ticket order cancelled.\n👉 Send *Hi* to start over.') });
           return null;
         }
         return 'collect_name';
@@ -543,7 +543,7 @@ export const ticketingFlow: FlowDefinition = {
 
         // ── T&C cancel check (before gate) ──
         if (d._terms_cancelled) {
-          return [{ type: 'text', text: 'No problem! Your ticket purchase has been cancelled. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '👍 No problem! Your ticket purchase has been cancelled. Send *Hi* to start over.' }];
         }
 
         // ── T&C gate ──
@@ -596,7 +596,7 @@ export const ticketingFlow: FlowDefinition = {
             d.event_id as string,
           );
           if (!tierResult.allowed) {
-            return [{ type: 'text', text: await ctx.t('This event has reached its ticket limit for this plan. Please contact the event organizer.') }];
+            return [{ type: 'text', text: await ctx.t('⚠️ This event has reached its ticket limit for this plan.\n💬 Please contact the event organizer.') }];
           }
           if (tierResult.softBlock) {
             createNotification(ctx.supabase, {
@@ -723,7 +723,7 @@ export const ticketingFlow: FlowDefinition = {
                 countryCode: cc,
                 transferExpiryHours: ps.transfer_expiry_hours,
               });
-              if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+              if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
               d.bank_transfer_reference = transferRef;
               d.bank_transfer_offered = true;
               d.bank_transfer_amount = total;
@@ -794,7 +794,7 @@ export const ticketingFlow: FlowDefinition = {
               countryCode: cc,
               transferExpiryHours: ps.transfer_expiry_hours,
             });
-            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
             d.bank_transfer_reference = transferRef;
             d.bank_transfer_offered = true;
             d.bank_transfer_amount = total;
@@ -833,7 +833,7 @@ export const ticketingFlow: FlowDefinition = {
           return [
             {
               type: 'text',
-              text: `Something went wrong setting up your payment. Send *Hi* to start over.`,
+              text: `⚠️ Something went wrong setting up your payment.\n👉 Send *Hi* to start over.`,
             },
           ];
         }
@@ -848,7 +848,7 @@ export const ticketingFlow: FlowDefinition = {
         });
         if (finError || !finResult?.success) {
           logger.withContext({ op: 'ticketing.finalize', bookingId: booking.id, error: finError?.message || finResult?.reason }).error('[TICKETING] Free ticket finalization failed');
-          return [{ type: 'text', text: 'Something went wrong finalizing your tickets. Send *Hi* to try again.' }];
+          return [{ type: 'text', text: '⚠️ Something went wrong finalizing your tickets.\n👉 Send *Hi* to try again.' }];
         }
 
         // Free event — create canonical ticket rows before marking complete
@@ -874,7 +874,7 @@ export const ticketingFlow: FlowDefinition = {
         });
         if (!freeTicketResult.success) {
           logger.error('[TICKETING] Free ticket creation failed:', freeTicketResult.error);
-          return [{ type: 'text', text: 'Something went wrong creating your tickets. Send *Hi* to try again.' }];
+          return [{ type: 'text', text: '⚠️ Something went wrong creating your tickets.\n👉 Send *Hi* to try again.' }];
         }
 
         // Notify owner: email + WhatsApp
@@ -983,7 +983,7 @@ export const ticketingFlow: FlowDefinition = {
                   .eq('reference_code', d.bank_transfer_reference as string)
                   .eq('status', 'pending');
               }
-              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Ticket order cancelled. Send *Hi* to start over.') });
+              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Ticket order cancelled.\n👉 Send *Hi* to start over.') });
               return null;
             }
             // Zero rows — re-read authoritative state
@@ -998,7 +998,7 @@ export const ticketingFlow: FlowDefinition = {
               return null;
             }
             if (bk.status === 'cancelled') {
-              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Ticket order cancelled. Send *Hi* to start over.') });
+              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('❌ Ticket order cancelled.\n👉 Send *Hi* to start over.') });
               return null;
             }
             // Unexpected state — fail closed
@@ -1092,7 +1092,7 @@ export const ticketingFlow: FlowDefinition = {
               .select('id');
 
             if (cancelErr) {
-              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Something went wrong. Please try again.') });
+              await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⚠️ Something went wrong.\n👉 Please try again.') });
               return { valid: false, errorMessage: '' };
             }
 
@@ -1100,7 +1100,7 @@ export const ticketingFlow: FlowDefinition = {
               const { data: bk, error: readErr } = await ctx.supabase.from('bookings')
                 .select('status, deposit_status').eq('id', bookingId).single();
               if (readErr) {
-                await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('Something went wrong. Please try again.') });
+                await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⚠️ Something went wrong.\n👉 Please try again.') });
                 return { valid: false, errorMessage: '' };
               }
               if (bk?.deposit_status === 'paid' || bk?.status === 'confirmed') {
@@ -1115,7 +1115,7 @@ export const ticketingFlow: FlowDefinition = {
               .update({ status: 'cancelled' })
               .eq('reference_code', d.bank_transfer_reference as string);
           }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Ticket purchase from *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`) });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`❌ Ticket purchase from *${ctx.business?.name || 'business'}* cancelled.\n👉 Send *Hi* to start over.`) });
           return { valid: true, data: { _action: 'cancel' } };
         }
 
@@ -1139,7 +1139,7 @@ export const ticketingFlow: FlowDefinition = {
             verifiedByOcr: ocrMatches,
           });
           if (!proofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new ticket purchase.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new ticket purchase.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 
@@ -1192,7 +1192,7 @@ export const ticketingFlow: FlowDefinition = {
             ocrResult: null, verifiedByOcr: false,
           });
           if (!textProofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new ticket purchase.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new ticket purchase.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
           await ctx.sender.sendText({

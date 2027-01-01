@@ -10,7 +10,7 @@ import { normalizeInboundCommand, recognizeNavigationCommand } from './inbound-c
 import { hasVoiceProviderKey, MAX_VOICE_BYTES, MAX_VOICE_PROVIDER_MS, transcribeAudio, voiceDurationMs } from './transcription';
 import { logVoiceDiagnostic } from './voice-diagnostics';
 
-export const VOICE_FAILURE_TEXT = "Sorry, I couldn't make out that voice note. Please type it instead.";
+export const VOICE_FAILURE_TEXT = "⚠️ Sorry, I couldn't make out that voice note.\n👉 Please type it instead.";
 export const VOICE_SELECTION_TEXT = 'Please use the options shown to complete your selection, then send your voice note again.';
 export const VOICE_PROTECTED_TEXT = 'Please type your answer or use the buttons shown.';
 export const VOICE_CHAT_PLACEHOLDER = '[Voice message]';

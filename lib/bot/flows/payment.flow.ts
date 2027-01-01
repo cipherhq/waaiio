@@ -313,7 +313,7 @@ export const paymentFlow: FlowDefinition = {
 
         // ── T&C cancel check (before gate) ──
         if (d._terms_cancelled) {
-          return [{ type: 'text', text: 'No problem! Payment cancelled. No charges were made. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '👍 No problem! Payment cancelled. No charges were made. Send *Hi* to start over.' }];
         }
 
         // ── T&C gate ──
@@ -466,7 +466,7 @@ export const paymentFlow: FlowDefinition = {
               countryCode: cc,
               transferExpiryHours: ps.transfer_expiry_hours,
             });
-            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+            if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
             d.bank_transfer_reference = transferRef;
             d.bank_transfer_offered = true;
             d.bank_transfer_amount = amount;
@@ -545,7 +545,7 @@ export const paymentFlow: FlowDefinition = {
             countryCode: cc,
             transferExpiryHours: ps.transfer_expiry_hours,
           });
-          if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('Unable to create bank transfer. Please try again or use the online payment link.') }];
+          if (!transferRef) return [{ type: 'text' as const, text: await ctx.t('⚠️ Unable to create bank transfer.\n👉 Please try again or use the online payment link.') }];
           d.bank_transfer_reference = transferRef;
           d.bank_transfer_offered = true;
           d.bank_transfer_amount = amount;
@@ -805,7 +805,7 @@ export const paymentFlow: FlowDefinition = {
                 .eq('reference_code', d.bank_transfer_reference as string);
             }
           }
-          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`Payment to *${ctx.business?.name || 'business'}* cancelled. Send *Hi* to start over.`) });
+          await ctx.sender.sendText({ to: ctx.from, text: await ctx.t(`❌ Payment to *${ctx.business?.name || 'business'}* cancelled.\n👉 Send *Hi* to start over.`) });
           return { valid: true, data: { _action: 'cancel' } };
         }
 
@@ -830,7 +830,7 @@ export const paymentFlow: FlowDefinition = {
             verifiedByOcr: ocrMatches,
           });
           if (!proofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new payment.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new payment.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 
@@ -888,7 +888,7 @@ export const paymentFlow: FlowDefinition = {
             ocrResult: null, verifiedByOcr: false,
           });
           if (!textProofResult.submitted) {
-            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('This transfer has expired. Please start a new payment.') });
+            await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('⏰ This transfer has expired.\n👉 Please start a new payment.') });
             return { valid: true, data: { _action: 'transfer_expired' } };
           }
 
@@ -1125,7 +1125,7 @@ export const paymentFlow: FlowDefinition = {
         const userId = ctx.session.user_id;
 
         if (!ctx.business || !userId) {
-          return [{ type: 'text', text: 'Something went wrong on our end setting up recurring payments. Send *Hi* to start over.' }];
+          return [{ type: 'text', text: '⚠️ Something went wrong on our end setting up recurring payments.\n👉 Send *Hi* to start over.' }];
         }
 
         // Check for existing active subscription for same service + user
@@ -1171,7 +1171,7 @@ export const paymentFlow: FlowDefinition = {
           // Extract authorization from the payment just made
           const authData = await getAuthorization(ref);
           if (!authData) {
-            return [{ type: 'text', text: 'Unable to set up automatic payments with this payment method. You can still pay manually each time.' }];
+            return [{ type: 'text', text: '⚠️ Unable to set up automatic payments with this payment method. You can still pay manually each time.' }];
           }
 
           authCode = authData.authorizationCode;
@@ -1188,7 +1188,7 @@ export const paymentFlow: FlowDefinition = {
           if (!plan) {
             return [{
               type: 'buttons',
-              body: 'Failed to set up recurring plan. You can try again or cancel.',
+              body: '⚠️ Failed to set up recurring plan. You can try again or cancel.',
               buttons: [
                 { id: 'retry_recurring', title: getFlowCopy(ctx.copyLang, 'payment.try_again') },
                 { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
@@ -1212,7 +1212,7 @@ export const paymentFlow: FlowDefinition = {
             startDate: paystackNextCharge.toISOString(),
           });
           if (!sub) {
-            return [{ type: 'text', text: 'Failed to activate recurring payments. Please try again later.' }];
+            return [{ type: 'text', text: '⚠️ Failed to activate recurring payments.\n👉 Please try again later.' }];
           }
           subscriptionCode = sub.subscriptionCode;
           d._recurring_email_token = sub.emailToken;
@@ -1221,7 +1221,7 @@ export const paymentFlow: FlowDefinition = {
           // Flutterwave: extract card token from the payment just made, then create plan + subscription
           const tokenData = await getCardToken(ref);
           if (!tokenData) {
-            return [{ type: 'text', text: 'Unable to set up automatic payments with this payment method. You can still pay manually each time.' }];
+            return [{ type: 'text', text: '⚠️ Unable to set up automatic payments with this payment method. You can still pay manually each time.' }];
           }
 
           cardToken = tokenData.token;
@@ -1263,7 +1263,7 @@ export const paymentFlow: FlowDefinition = {
           if (!checkout) {
             return [{
               type: 'buttons',
-              body: 'Failed to set up recurring payments. You can try again or cancel.',
+              body: '⚠️ Failed to set up recurring payments. You can try again or cancel.',
               buttons: [
                 { id: 'retry_recurring', title: getFlowCopy(ctx.copyLang, 'payment.try_again') },
                 { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },
@@ -1291,7 +1291,7 @@ export const paymentFlow: FlowDefinition = {
               .error('[PAYMENT] Recurring setup payment row not saved');
             return [{
               type: 'buttons',
-              body: 'Failed to set up recurring payments. You can try again or cancel.',
+              body: '⚠️ Failed to set up recurring payments. You can try again or cancel.',
               buttons: [
                 { id: 'retry_recurring', title: getFlowCopy(ctx.copyLang, 'payment.try_again') },
                 { id: 'go_back', title: getFlowCopy(ctx.copyLang, 'nav.cancel') },

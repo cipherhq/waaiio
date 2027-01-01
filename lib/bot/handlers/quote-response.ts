@@ -39,7 +39,7 @@ export async function handleQuoteResponse(
 
       if (error) {
         logger.error('[QUOTE-RESPONSE] reject RPC error:', error.message);
-        await sendText(from, 'Something went wrong. Please try again.');
+        await sendText(from, '⚠️ Something went wrong.\n👉 Please try again.');
         return;
       }
 
@@ -50,7 +50,7 @@ export async function handleQuoteResponse(
         } else if (reason === 'already_accepted') {
           await sendText(from, 'This quote has already been accepted.');
         } else if (reason === 'expired') {
-          await sendText(from, 'This quote has expired.');
+          await sendText(from, '⏰ This quote has expired.');
         } else {
           await sendText(from, 'This quote is no longer available.');
         }
@@ -112,7 +112,7 @@ export async function handleQuoteResponse(
         return;
       }
       logger.error('[QUOTE-RESPONSE] accept RPC error:', error.message);
-      await sendText(from, 'Something went wrong. Please try again.');
+      await sendText(from, '⚠️ Something went wrong.\n👉 Please try again.');
       return;
     }
 
@@ -123,7 +123,7 @@ export async function handleQuoteResponse(
       } else if (reason === 'already_rejected') {
         await sendText(from, 'This quote has already been declined.');
       } else if (reason === 'expired') {
-        await sendText(from, 'This quote has expired. Please request a new one.');
+        await sendText(from, '⏰ This quote has expired. Please request a new one.');
       } else {
         await sendText(from, 'This quote is no longer available.');
       }
@@ -260,7 +260,7 @@ export async function handleQuoteResponse(
     }
   } catch (err) {
     logger.error('[QUOTE-RESPONSE] Error:', err);
-    await sendText(from, 'Something went wrong on our end. Send *Hi* to start over.');
+    await sendText(from, '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.');
   }
 }
 

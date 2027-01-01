@@ -132,7 +132,7 @@ const waitlistConfirmStep: FlowStepConfig = {
     return [{
       type: 'text',
       _afterSend: await prepareFreeCompletion(ctx, { completionKey: `waitlist:${entry.id}`, kind: 'waitlist' }),
-      text: `You're on the waitlist, ${customerName}! We'll send you a message when a spot opens up.`,
+      text: `✅ You're on the waitlist, ${customerName}!\n\n🔔 We'll send you a message when a spot opens up.`,
     }];
   },
 

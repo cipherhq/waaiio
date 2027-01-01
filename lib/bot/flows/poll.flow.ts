@@ -219,7 +219,7 @@ const pollQuestionStep: FlowStepConfig = {
 
   async next(ctx: FlowContext) {
     if (ctx.session.session_data._poll_cancelled) {
-      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('No problem! Type *Hi* to explore more.') });
+      await ctx.sender.sendText({ to: ctx.from, text: await ctx.t('👍 No problem! Type *Hi* to explore more.') });
       return null;
     }
     if (ctx.session.session_data._poll_already_voted) return null;

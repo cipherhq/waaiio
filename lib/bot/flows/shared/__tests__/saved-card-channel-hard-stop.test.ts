@@ -78,7 +78,7 @@ describe('#382 saved-card inbound channel hard stop', () => {
 
     expect(result).toEqual({
       valid: false,
-      errorMessage: 'We could not safely process this payment right now. Please try again.',
+      errorMessage: '⚠️ We could not safely process this payment right now.\n👉 Please try again.',
     });
     expect(mockRequiresPin).toHaveBeenCalledTimes(1);
     expect(mockChargeSavedMethod).not.toHaveBeenCalled();
@@ -100,7 +100,7 @@ describe('#382 saved-card inbound channel hard stop', () => {
 
     expect(result).toEqual({
       valid: false,
-      errorMessage: 'We could not safely process this payment right now. Please try again.',
+      errorMessage: '⚠️ We could not safely process this payment right now.\n👉 Please try again.',
     });
     expect(mockRequiresPin).toHaveBeenCalledTimes(1);
     expect(mockChargeSavedMethod).not.toHaveBeenCalled();
@@ -124,7 +124,7 @@ describe('#382 saved-card inbound channel hard stop', () => {
     expect(mockVerifyPin).toHaveBeenCalledTimes(1);
     expect(result).toEqual({
       valid: false,
-      errorMessage: 'We could not safely process this payment right now. Please try again.',
+      errorMessage: '⚠️ We could not safely process this payment right now.\n👉 Please try again.',
     });
     expect(mockChargeSavedMethod).not.toHaveBeenCalled();
     expect(ctx.supabase.from).not.toHaveBeenCalled();
