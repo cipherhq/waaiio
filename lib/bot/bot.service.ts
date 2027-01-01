@@ -139,6 +139,9 @@ import { resolveFlowMenuSelection } from '@/lib/bot/custom-flow/menu';
 
 const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
 
+/** The recurring engine's own reply when setup cannot continue (lib/payments/recurring-setup.ts). */
+const RECURRING_TAP_FAILED_TEXT = '⚠️ Something went wrong with the recurring setup.\n👉 Please try again.';
+
 /**
  * The recurring-offer id in a recurring tap, or null. The same taps the #165 interceptor answers:
  * buttons for all four kinds, and the post-payment menu list row for recurring_setup.
@@ -1755,9 +1758,19 @@ export class BotService {
         logger.warn('[BOT] Recurring tap without a verified offer for this customer', { intentId: recurringTapIntentId.slice(0, 8) });
         return;
       }
+      // The same shop checks as every other business-scoped path: an inactive or messaging-suspended
+      // shop, or one that blocked this customer, gets no recurring setup, silently.
+      const tapShopRead = await this.supabase.from('businesses')
+        .select('id, status, messaging_suspended, metadata').eq('id', tapIntent.business_id).maybeSingle();
+      const tapShop = tapShopRead.data;
+      if (tapShopRead.error || !tapShop || tapShop.status !== 'active' || tapShop.messaging_suspended
+        || await this.isBlockedByShop(from, tapShop)) return;
       this.messageSender.bindBusiness?.(tapIntent.business_id);
-      await this.handleRecurringTap(from, text, tapIntent.business_id, tapUserId,
+      const tapHandled = await this.handleRecurringTap(from, text, tapIntent.business_id, tapUserId,
         { session_data: session?.session_data ?? {}, business_id: tapIntent.business_id });
+      // The offer is this customer's, so never leave the tap unanswered. Same reply the recurring
+      // engine gives on its own errors (lib/payments/recurring-setup.ts).
+      if (!tapHandled) await this.sendText(from, RECURRING_TAP_FAILED_TEXT);
       return;
     }
 

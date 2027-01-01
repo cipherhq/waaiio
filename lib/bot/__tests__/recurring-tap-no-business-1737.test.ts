@@ -107,7 +107,7 @@ const BUSINESS_ROW = {
   id: BIZ_A, name: 'Test Business', slug: 'test-biz', category: 'other',
   flow_type: 'payment', subscription_tier: 'growth', trial_ends_at: null,
   metadata: {}, country_code: 'NG', is_whitelabel: false, payment_gateway: null,
-  status: 'active', operating_hours: null,
+  status: 'active', operating_hours: null, messaging_suspended: false,
 };
 
 function createMockCloud() {
@@ -172,6 +172,7 @@ let mockSession: Record<string, unknown> | null = null;
 let mockIntent: Record<string, unknown> | null = null;
 let mockProfile: Record<string, unknown> | null = null;
 let intentQueries = 0;
+let mockBusiness: Record<string, unknown> = BUSINESS_ROW;
 
 function createSupabase() {
   intentQueries = 0;
@@ -179,7 +180,7 @@ function createSupabase() {
     from: vi.fn().mockImplementation((table: string) => {
       if (table === 'platform_settings') return makeChain({ value: false });
       if (table === 'bot_sessions') return makeChain(mockSession);
-      if (table === 'businesses') return makeChain(BUSINESS_ROW);
+      if (table === 'businesses') return makeChain(mockBusiness);
       if (table === 'profiles') return makeChain(mockProfile);
       if (table === 'recurring_setup_intents') { intentQueries++; return makeChain(mockIntent); }
       if (table === 'blocked_phones') {
@@ -229,6 +230,7 @@ describe('#1737 recurring tap with no business on the chat', () => {
     mockSession = directorySession();
     mockIntent = { business_id: BIZ_A, user_id: USER_ID };
     mockProfile = { id: USER_ID };
+    mockBusiness = BUSINESS_ROW;
     mockHandleRecurring.mockResolvedValue({ handled: true });
     mockAssertMessagingAllowed.mockResolvedValue(undefined);
   });
@@ -307,6 +309,34 @@ describe('#1737 recurring tap with no business on the chat', () => {
     await h.bot.handleMessage(PHONE, `recurring_setup:${INTENT_ID}`, 'list');
     expect(mockHandleRecurring).not.toHaveBeenCalled();
     expect(h.cloud.sendText).not.toHaveBeenCalled();
+    expect(mockDirectorySearch).not.toHaveBeenCalled();
+  });
+
+  it('the offer\'s shop inactive, messaging-suspended, or blocking this customer: dropped with no reply and no engine call', async () => {
+    for (const shop of [
+      { ...BUSINESS_ROW, status: 'inactive' },
+      { ...BUSINESS_ROW, messaging_suspended: true },
+      { ...BUSINESS_ROW, metadata: { blocked_phones: [PHONE] } },
+    ]) {
+      mockBusiness = shop;
+      const { bot, cloud, supabase } = makeBot();
+      for (const text of [`recurring_setup:${INTENT_ID}`, `recurring_decline:${INTENT_ID}`]) {
+        await bot.handleMessage(PHONE, text, 'button');
+      }
+      expect(mockHandleRecurring).not.toHaveBeenCalled();
+      expect(supabase.rpc.mock.calls.filter((c: any[]) => c[0] === 'decline_recurring_offer')).toHaveLength(0);
+      expect(cloud.sendText).not.toHaveBeenCalled();
+      expect(cloud.sendButtons).not.toHaveBeenCalled();
+    }
+    expect(mockDirectorySearch).not.toHaveBeenCalled();
+  });
+
+  it('a verified tap the engine cannot handle (it throws) still gets the engine\'s own error reply, never silence or a search', async () => {
+    mockHandleRecurring.mockRejectedValue(new Error('boom'));
+    const { bot, cloud } = makeBot();
+    await bot.handleMessage(PHONE, `recurring_setup:${INTENT_ID}`, 'list');
+    const texts = cloud.sendText.mock.calls.map((c: any[]) => JSON.stringify(c));
+    expect(texts.some((t: string) => t.includes('Something went wrong with the recurring setup'))).toBe(true);
     expect(mockDirectorySearch).not.toHaveBeenCalled();
   });
 
