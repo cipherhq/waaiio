@@ -9,6 +9,7 @@ import EmptyState from '@/components/dashboard/EmptyState';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 import { useOwnNumberInUseState } from '@/hooks/useOwnNumberInUse';
+import { getBalance } from '@/lib/growth/credit-service';
 
 interface Campaign {
   id: string;
@@ -80,15 +81,12 @@ function GrowthCampaigns() {
         .select('id, name, type, status, recipient_count, sent_count, delivered_count, converted_count, created_at')
         .eq('business_id', business.id)
         .order('created_at', { ascending: false }),
-      supabase
-        .from('growth_credits')
-        .select('balance')
-        .eq('business_id', business.id)
-        .limit(1)
-        .maybeSingle(),
+      // growth_credits has no balance column (#1720): available credits are
+      // unexpired remaining minus campaign reservations, as getBalance computes.
+      getBalance(supabase, business.id).then(b => b.available, () => null),
     ]);
     setCampaigns((campaignRes.data as Campaign[]) || []);
-    setCreditsAvailable(creditsRes.data?.balance ?? 0);
+    if (creditsRes !== null) setCreditsAvailable(creditsRes);
     setLoading(false);
   }, [business.id, supabase]);
 
