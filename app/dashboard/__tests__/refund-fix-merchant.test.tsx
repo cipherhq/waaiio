@@ -52,6 +52,12 @@ function query(table: string) {
   q.eq = (k: string, v: unknown) => { filters.push(r => r[k] === v); return q; };
   q.in = (k: string, vs: unknown[]) => { filters.push(r => vs.includes(r[k])); return q; };
   q.is = (k: string, v: unknown) => { filters.push(r => (r[k] ?? null) === v); return q; };
+  // not(key, 'is', null): the value is present. A key may name a JSON field (metadata->>x).
+  q.not = (k: string) => {
+    const [col, field] = k.split('->>');
+    filters.push(r => (field ? (r[col] as Row | null | undefined)?.[field] : r[col]) != null);
+    return q;
+  };
   q.order = () => q;
   q.limit = () => q;
   q.range = (a: number, b: number) => { range = [a, b]; return q; };
