@@ -93,7 +93,15 @@ export default function DocumentSharePage() {
     fetchDocuments();
   }
 
-  useEffect(() => { fetchDocuments(); }, [business.id]);
+  useEffect(() => {
+    // A different business: clear the previous one's documents and show Loading until these arrive.
+    if (loadedFor.current !== null && loadedFor.current !== business.id) {
+      setDocuments([]);
+      setLoadError(null);
+      setLoading(true);
+    }
+    fetchDocuments();
+  }, [business.id]);
 
   const storageUsed = documents.reduce((sum, d) => sum + (d.file_size || 0), 0);
   const storagePercent = Math.min(100, Math.round((storageUsed / quota) * 100));

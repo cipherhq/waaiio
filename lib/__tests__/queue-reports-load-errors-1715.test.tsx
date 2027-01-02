@@ -53,7 +53,7 @@ vi.mock('@/lib/supabase/client', () => ({
       };
       return q;
     },
-    rpc: () => Promise.resolve(m.failRpc ? { data: null, error: denied } : { data: 2, error: null }),
+    rpc: async () => { if (m.holdRead) await m.holdRead; return m.failRpc ? { data: null, error: denied } : { data: 2, error: null }; },
     channel: () => {
       const c = { on: (_e: string, _f: unknown, cb: () => void) => { m.onChange = cb; return c; }, subscribe: () => c };
       return c;
@@ -183,6 +183,62 @@ describe('Queue page (#1715)', () => {
     await act(async () => { release(); });
   });
 
+  it('yesterday\'s queue does not stay on screen after midnight when the new read fails', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-03-01T10:00:00Z'));
+    m.rows.queue_entries = [{ ...(m.rows.queue_entries[0] as object), queue_date: '2027-03-01' }];
+    const { rerender } = render(<QueuePage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    vi.setSystemTime(new Date('2027-03-02T10:00:00Z'));
+    m.failRead.add('queue_entries');
+    await act(async () => { rerender(<QueuePage />); });
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
+    expect(screen.queryByText('Ada')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('while another business\'s queue loads, the previous queue is cleared and Loading shows', async () => {
+    const { rerender } = render(<QueuePage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    let release!: () => void;
+    m.holdRead = new Promise<void>(r => { release = r; });
+    m.businessId = 'biz-2';
+    await act(async () => { rerender(<QueuePage />); });
+    expect(screen.queryByText('Ada')).toBeNull();
+    expect(screen.getByText('Loading...')).toBeTruthy();
+    await act(async () => { release(); });
+  });
+
+  it('a walk-in error for one business does not carry over to another', async () => {
+    m.failInsert = true;
+    const { rerender } = render(<QueuePage />);
+    await screen.findByText('Ada');
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }));
+    fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: '2348000000002' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
+    await screen.findByRole('alert');
+    m.businessId = 'biz-2';
+    await act(async () => { rerender(<QueuePage />); });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a walk-in that fails after the form was closed still shows its error', async () => {
+    render(<QueuePage />);
+    await screen.findByText('Ada');
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }));
+    fireEvent.change(screen.getAllByRole('textbox')[1], { target: { value: '2348000000002' } });
+    let release!: () => void;
+    m.holdRead = new Promise<void>(r => { release = r; });
+    m.failRpc = true;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' })); // close while saving
+    m.holdRead = null;
+    await act(async () => { release(); });
+    expect((await screen.findByRole('alert')).textContent).toBe('Failed to add walk-in. Please try again.');
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' })); // reopen
+    expect(screen.getByRole('alert').textContent).toBe('Failed to add walk-in. Please try again.');
+  });
+
   it('closing and reopening the walk-in form clears an old error', async () => {
     m.failInsert = true;
     await openWalkInAndAdd();
@@ -230,6 +286,18 @@ describe('Document Share page (#1715)', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
     expect(screen.queryByText('Blood test result')).toBeNull();
     expect(screen.queryByText('No documents found.')).toBeNull();
+  });
+
+  it('while another business\'s documents load, the previous documents are cleared and Loading shows', async () => {
+    const { rerender } = render(<DocumentSharePage />);
+    expect(await screen.findByText('Blood test result')).toBeTruthy();
+    let release!: () => void;
+    m.holdRead = new Promise<void>(r => { release = r; });
+    m.businessId = 'biz-2';
+    await act(async () => { rerender(<DocumentSharePage />); });
+    expect(screen.queryByText('Blood test result')).toBeNull();
+    expect(screen.getByText('Loading...')).toBeTruthy();
+    await act(async () => { release(); });
   });
 
   it('no documents still says "No documents found"', async () => {

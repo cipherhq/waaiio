@@ -12,7 +12,7 @@
 - **`app/dashboard/queue/page.tsx`**:
   - A failed read shows "Failed to load" with Try again instead of "No queue entries today", and entries already shown stay on screen.
   - A failed walk-in add shows "Failed to add walk-in. Please try again." above the form (Owner decision, option A) and keeps what was typed. Before, it did nothing.
-  - Only the latest load may update the page. After a business switch, a failed read never leaves the previous business's entries on screen. Try again with nothing shown says Loading. Closing the walk-in form clears its error.
+  - Only the latest load may update the page. After a business switch or a date change, the previous queue is cleared and Loading shows until the new one arrives. Try again with nothing shown says Loading. A walk-in failure shows even if the form was closed while saving; closing the form or switching business clears it.
 - **`app/dashboard/reports/page.tsx`**: a failed read shows "Failed to load" with Try again instead of "No documents found", and documents already shown stay. The same latest-load, business-switch and Try again rules apply.
 
 **Tests:**
@@ -23,7 +23,7 @@
   - an owner reads, adds and deletes only their own business's rows, and another business's rows are hidden or refused;
   - update is refused;
   - anon is denied.
-- New `lib/__tests__/queue-reports-load-errors-1715.test.tsx` renders both pages (16 cases; 11 fail on the old pages).
+- New `lib/__tests__/queue-reports-load-errors-1715.test.tsx` renders both pages (21 cases; 16 fail on the old pages).
 
 **Affects:** the merchant Queue and Document Share pages, and document upload and delete, on any database without default privileges (staging). Unchanged: RLS policies, the service-role queue and send routes, the bot, and the UTC `queue_date` (#1793).
 

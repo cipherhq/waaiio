@@ -52,8 +52,8 @@ export default function QueuePage() {
   // Realtime changes and Try again can start overlapping loads; only the latest
   // one may write state, so an older failure can't override a newer success.
   const loadSeq = useRef(0);
-  // Which business the shown entries belong to: after a business switch a failed
-  // read must not leave the previous business's queue on screen.
+  // Which business and day the shown entries belong to ("<business>:<date>"): after a
+  // business switch or a date change, the previous queue must never stay on screen.
   const loadedFor = useRef<string | null>(null);
 
   // Manual add form
@@ -88,10 +88,10 @@ export default function QueuePage() {
     if (seq !== loadSeq.current) return;
     if (error) {
       // Keep this business's entries already shown; a failed read is not an empty queue (#1715).
-      if (loadedFor.current !== business.id) setEntries([]);
+      if (loadedFor.current !== `${business.id}:${today}`) setEntries([]);
       setLoadError('Failed to load');
     } else {
-      loadedFor.current = business.id;
+      loadedFor.current = `${business.id}:${today}`;
       setLoadError(null);
       setEntries((data as QueueEntry[]) || []);
     }
@@ -141,6 +141,13 @@ export default function QueuePage() {
   }, [entries, notifyStaff]);
 
   useEffect(() => {
+    // A different business or day: clear the old queue and show Loading until this one arrives.
+    if (loadedFor.current !== null && loadedFor.current !== `${business.id}:${today}`) {
+      setEntries([]);
+      setLoadError(null);
+      setAddError(null);
+      setLoading(true);
+    }
     fetchEntries();
 
     // Realtime subscription
@@ -155,7 +162,7 @@ export default function QueuePage() {
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [business.id, fetchEntries]);
+  }, [business.id, today, fetchEntries]);
 
   async function togglePause() {
     setPauseLoading(true);
@@ -328,7 +335,7 @@ export default function QueuePage() {
             {pauseLoading ? '...' : isPaused ? 'Resume Queue' : 'Pause Queue'}
           </button>
           <button
-            onClick={() => { setShowAddForm(!showAddForm); setAddError(null); }}
+            onClick={() => { if (showAddForm) setAddError(null); setShowAddForm(!showAddForm); }}
             disabled={isPaused}
             className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
@@ -378,7 +385,7 @@ export default function QueuePage() {
       </div>
 
       {/* Manual Add Form */}
-      {showAddForm && addError && (
+      {addError && (
         <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{addError}</p>
       )}
       {showAddForm && (
