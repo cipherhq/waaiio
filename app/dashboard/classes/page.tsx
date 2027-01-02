@@ -6,6 +6,9 @@ import { createClient } from '@/lib/supabase/client';
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
+import { Tooltip } from '@/components/dashboard/Tooltip';
+import { FIELD_TOOLTIPS } from '@/lib/tooltips';
+import { getDepositConfigurationError } from '@/lib/payments/deposit-amount-authority';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 
@@ -20,6 +23,8 @@ interface ClassService {
   max_capacity: number | null;
   is_active: boolean;
   is_class: boolean;
+  deposit_amount: number | null;
+  price_is_variable: boolean | null;
 }
 
 interface SessionService {
@@ -170,6 +175,7 @@ export default function ClassesPage() {
     name: '',
     description: '',
     price: '',
+    deposit: '',
     duration: '60',
     capacity: '10',
     dayOfWeek: 1,
@@ -180,7 +186,7 @@ export default function ClassesPage() {
   // Edit class dialog
   const [editingClass, setEditingClass] = useState<ClassService | null>(null);
   const [editForm, setEditForm] = useState({
-    name: '', description: '', price: '', duration: '', capacity: '',
+    name: '', description: '', price: '', deposit: '', duration: '', capacity: '',
   });
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
@@ -223,7 +229,7 @@ export default function ClassesPage() {
       const supabase = createClient();
       const { data, error } = await supabase
         .from('services')
-        .select('id, name, description, price, duration_minutes, max_capacity, is_active, is_class')
+        .select('id, name, description, price, duration_minutes, max_capacity, is_active, is_class, deposit_amount, price_is_variable')
         .eq('business_id', business.id)
         .eq('is_class', true)
         .is('deleted_at', null)
@@ -327,6 +333,14 @@ export default function ClassesPage() {
       // #1716: class prices are whole currency units (services.price is an integer), rounded as the
       // Services page does; WhatsApp and checkout use them as-is.
       const priceNum = Math.round(parseFloat(newClass.price)) || 0;
+      // #1792: deposit per spot, whole units rounded as Price is; empty means 0. New classes are fixed price.
+      const depositNum = Math.round(parseFloat(newClass.deposit)) || 0;
+      const depositError = getDepositConfigurationError({ price: priceNum, deposit: depositNum, priceIsVariable: false });
+      if (depositError) {
+        setCreateError(depositError);
+        setCreating(false);
+        return;
+      }
       const durationNum = parseInt(newClass.duration) || 60;
       const capacityNum = parseInt(newClass.capacity) || 10;
 
@@ -338,6 +352,7 @@ export default function ClassesPage() {
           name: newClass.name.trim(),
           description: newClass.description.trim() || null,
           price: priceNum,
+          depositAmount: depositNum,
           durationMinutes: durationNum,
           maxCapacity: capacityNum,
           weekday: WEEKDAY_MAP[newClass.dayOfWeek] || 'mon',
@@ -353,7 +368,7 @@ export default function ClassesPage() {
       }
 
       setNewClass({
-        name: '', description: '', price: '', duration: '60', capacity: '10',
+        name: '', description: '', price: '', deposit: '', duration: '60', capacity: '10',
         dayOfWeek: 1, startTime: '09:00', staffId: '',
       });
       setShowCreateDialog(false);
@@ -373,6 +388,7 @@ export default function ClassesPage() {
       name: cls.name,
       description: cls.description || '',
       price: cls.price.toString(),
+      deposit: (cls.deposit_amount ?? 0).toString(),
       duration: (cls.duration_minutes || 60).toString(),
       capacity: (cls.max_capacity || 10).toString(),
     });
@@ -384,6 +400,18 @@ export default function ClassesPage() {
     setEditSaving(true);
     setEditError(null);
 
+    const editPrice = Math.round(parseFloat(editForm.price)) || 0;
+    const editDeposit = Math.round(parseFloat(editForm.deposit)) || 0;
+    // #1792: the Services rule, with the class's own "price varies" setting (set on the Services page)
+    const editDepositError = getDepositConfigurationError({
+      price: editPrice, deposit: editDeposit, priceIsVariable: editingClass.price_is_variable === true,
+    });
+    if (editDepositError) {
+      setEditError(editDepositError);
+      setEditSaving(false);
+      return;
+    }
+
     try {
       const res = await fetch(`/api/classes/${editingClass.id}`, {
         method: 'PATCH',
@@ -391,7 +419,8 @@ export default function ClassesPage() {
         body: JSON.stringify({
           name: editForm.name.trim(),
           description: editForm.description.trim() || null,
-          price: Math.round(parseFloat(editForm.price)) || 0,
+          price: editPrice,
+          depositAmount: editDeposit,
           durationMinutes: parseInt(editForm.duration) || 60,
           maxCapacity: parseInt(editForm.capacity) || 10,
         }),
@@ -718,6 +747,7 @@ export default function ClassesPage() {
           newClass={newClass}
           setNewClass={setNewClass}
           staffList={staffList}
+          curr={formatCurrency(0, countryCode).charAt(0)}
           creating={creating}
           error={createError}
           onSubmit={handleCreateClass}
@@ -730,6 +760,7 @@ export default function ClassesPage() {
         <EditClassDialog
           form={editForm}
           setForm={setEditForm}
+          curr={formatCurrency(0, countryCode).charAt(0)}
           saving={editSaving}
           error={editError}
           onSubmit={handleEditClass}
@@ -1010,6 +1041,11 @@ function ClassesTab({
             <span className="font-medium">
               {formatCurrency(cls.price, countryCode)}
             </span>
+            {(cls.deposit_amount ?? 0) > 0 && (
+              <span className="text-gray-500 dark:text-gray-400">
+                Deposit: {formatCurrency(cls.deposit_amount ?? 0, countryCode)} per spot
+              </span>
+            )}
             {cls.duration_minutes && (
               <span className="text-gray-400 dark:text-gray-500">
                 {cls.duration_minutes} min
@@ -1175,6 +1211,7 @@ function CreateClassDialog({
   newClass,
   setNewClass,
   staffList,
+  curr,
   creating,
   error,
   onSubmit,
@@ -1184,6 +1221,7 @@ function CreateClassDialog({
     name: string;
     description: string;
     price: string;
+    deposit: string;
     duration: string;
     capacity: string;
     dayOfWeek: number;
@@ -1192,6 +1230,7 @@ function CreateClassDialog({
   };
   setNewClass: React.Dispatch<React.SetStateAction<typeof newClass>>;
   staffList: StaffMember[];
+  curr: string;
   creating: boolean;
   error: string | null;
   onSubmit: () => void;
@@ -1293,6 +1332,23 @@ function CreateClassDialog({
             </div>
           </div>
 
+          {/* #1792: deposit per spot, as the Services page's Deposit field */}
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Deposit per spot ({curr}) <Tooltip text={FIELD_TOOLTIPS['class.deposit']} />
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={newClass.deposit}
+              onChange={(e) => setNewClass((p) => ({ ...p, deposit: e.target.value }))}
+              placeholder="Enter deposit"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+            />
+            <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">0 = no deposit required</p>
+          </div>
+
           {/* Schedule */}
           <fieldset className="rounded-lg border border-gray-200 p-4 dark:border-gray-600">
             <legend className="px-2 text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -1368,13 +1424,15 @@ function CreateClassDialog({
 function EditClassDialog({
   form,
   setForm,
+  curr,
   saving,
   error,
   onSubmit,
   onClose,
 }: {
-  form: { name: string; description: string; price: string; duration: string; capacity: string };
+  form: { name: string; description: string; price: string; deposit: string; duration: string; capacity: string };
   setForm: React.Dispatch<React.SetStateAction<typeof form>>;
+  curr: string;
   saving: boolean;
   error: string | null;
   onSubmit: () => void;
@@ -1462,6 +1520,23 @@ function EditClassDialog({
                 className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
               />
             </div>
+          </div>
+
+          {/* #1792: deposit per spot, as the Services page's Deposit field */}
+          <div>
+            <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Deposit per spot ({curr}) <Tooltip text={FIELD_TOOLTIPS['class.deposit']} />
+            </label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              value={form.deposit}
+              onChange={(e) => setForm((p) => ({ ...p, deposit: e.target.value }))}
+              placeholder="Enter deposit"
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand dark:border-gray-600 dark:bg-gray-700 dark:text-gray-100"
+            />
+            <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">0 = no deposit required</p>
           </div>
 
           <p className="text-xs text-gray-500 dark:text-gray-400">

@@ -20,13 +20,14 @@ const SAT = '2026-11-07';
 const SLOT_RPC = 'book_slot_authoritative_604';
 
 function mockDb() {
-  const from = vi.fn(() => {
+  const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
     for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'or', 'in', 'is', 'not', 'gt', 'gte', 'lt', 'lte', 'order', 'limit', 'range']) {
       chain[m] = vi.fn(() => chain);
     }
     chain.single = vi.fn(async () => ({ data: null, error: null }));
-    chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
+    // #1792: the deposit step reads the booked service's own row (a class)
+    chain.maybeSingle = vi.fn(async () => ({ data: table === 'services' ? { is_class: true, price_is_variable: false } : null, error: null }));
     chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
       Promise.resolve({ data: [], error: null, count: 0 }).then(resolve, reject);
     return chain;

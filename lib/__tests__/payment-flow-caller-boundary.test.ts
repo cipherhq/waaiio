@@ -92,6 +92,8 @@ function buildFlowSupabase(rpcResult: { data: unknown; error: unknown }, opts?: 
       error: null,
     });
     if (table === 'saved_payment_methods') return makeChain({ data: null, error: null });
+    // #1792: the deposit step reads the booked service's own row
+    if (table === 'services') return makeChain({ data: { is_class: false, price_is_variable: false }, error: null });
     if (table === 'bot_sessions') return makeChain({ data: null, error: null });
     return makeChain({ data: null, error: null });
   });

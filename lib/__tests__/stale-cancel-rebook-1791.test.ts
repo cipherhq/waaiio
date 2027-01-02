@@ -60,7 +60,8 @@ function mockDb(cancel: CancelMode = 'ok') {
     const reread = cancel === 'confirmed' ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' }
       : cancel === 'failed' ? { ...COMMITTED, status: 'pending', deposit_status: 'unpaid' }
       : cancel === 'in_progress' ? { ...COMMITTED, status: 'in_progress', deposit_status: 'unpaid' } : null;
-    chain.maybeSingle = vi.fn(async () => ({ data: table === 'bookings' ? reread : null, error: null }));
+    // #1792: the deposit step reads the booked service's own row
+    chain.maybeSingle = vi.fn(async () => ({ data: table === 'bookings' ? reread : table === 'services' ? { is_class: false, price_is_variable: false } : null, error: null }));
     if (cancel === 'deleted' && table === 'bookings') chain.single = vi.fn(async () => ({ data: null, error: { code: 'PGRST116', message: 'no rows' } }));
     chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(cancel === 'failed' ? { data: null, error: { message: 'db down' }, count: 0 } : { data: cancel === 'confirmed' || cancel === 'in_progress' || cancel === 'deleted' ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
     return chain;

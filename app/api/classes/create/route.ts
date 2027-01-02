@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { getDepositConfigurationError } from '@/lib/payments/deposit-amount-authority';
 
 /**
  * POST /api/classes/create
@@ -20,11 +21,20 @@ export async function POST(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { businessId, name, price, durationMinutes, maxCapacity, weekday, startTime, staffId, locationId, capacityOverride, description } = body;
+    const { businessId, name, price, durationMinutes, maxCapacity, weekday, startTime, staffId, locationId, capacityOverride, description, depositAmount } = body;
 
     if (!businessId || !name) {
       return NextResponse.json({ error: 'businessId and name are required' }, { status: 400 });
     }
+
+    // #1792: deposit per spot, whole currency units; not sent means 0. New classes are fixed price, so it can't
+    // exceed the price (the Services rule).
+    const deposit = depositAmount === undefined || depositAmount === null ? 0 : depositAmount;
+    if (typeof deposit !== 'number' || !Number.isInteger(deposit) || deposit < 0) {
+      return NextResponse.json({ error: 'Deposit must be a whole number of 0 or more.' }, { status: 400 });
+    }
+    const depositError = getDepositConfigurationError({ price: Number(price) || 0, deposit, priceIsVariable: false });
+    if (depositError) return NextResponse.json({ error: depositError }, { status: 400 });
 
     const service = createServiceClient();
     const guard = await requireCapability(supabase, service, {
@@ -45,6 +55,7 @@ export async function POST(request: NextRequest) {
         p_location_id: locationId || null,
         p_capacity_override: capacityOverride || null,
         p_description: description || null,
+        p_deposit_amount: deposit,
       });
 
     if (rpcError) {

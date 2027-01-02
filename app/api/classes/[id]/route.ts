@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
 import { logger } from '@/lib/logger';
+import { getDepositConfigurationError } from '@/lib/payments/deposit-amount-authority';
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -67,14 +68,14 @@ export async function PATCH(request: NextRequest, ctx: RouteContext) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { name, description, price, durationMinutes, maxCapacity, isActive } = body;
+    const { name, description, price, durationMinutes, maxCapacity, isActive, depositAmount } = body;
 
     const service = createServiceClient();
 
     // Verify class exists and belongs to user's business
     const { data: cls, error: clsError } = await service
       .from('services')
-      .select('id, business_id, is_class, is_active, deleted_at')
+      .select('id, business_id, is_class, is_active, deleted_at, price, deposit_amount, price_is_variable')
       .eq('id', id)
       .eq('is_class', true)
       .is('deleted_at', null)
@@ -103,6 +104,22 @@ export async function PATCH(request: NextRequest, ctx: RouteContext) {
         return NextResponse.json({ error: 'Price must be a non-negative number' }, { status: 400 });
       }
       update.price = price;
+    }
+    if (depositAmount !== undefined) {
+      if (typeof depositAmount !== 'number' || !Number.isInteger(depositAmount) || depositAmount < 0) {
+        return NextResponse.json({ error: 'Deposit must be a whole number of 0 or more.' }, { status: 400 });
+      }
+      update.deposit_amount = depositAmount;
+    }
+    // #1792: the resulting price and deposit pair must pass the Services rule, so a price-only edit below the stored
+    // deposit is a 400 here, not a database CHECK failure (500).
+    if (price !== undefined || depositAmount !== undefined) {
+      const depositError = getDepositConfigurationError({
+        price: Number(price !== undefined ? price : cls.price) || 0,
+        deposit: Number(depositAmount !== undefined ? depositAmount : cls.deposit_amount) || 0,
+        priceIsVariable: cls.price_is_variable === true,
+      });
+      if (depositError) return NextResponse.json({ error: depositError }, { status: 400 });
     }
     if (durationMinutes !== undefined) {
       if (typeof durationMinutes !== 'number' || durationMinutes < 1) {

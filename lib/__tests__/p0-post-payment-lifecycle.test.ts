@@ -837,6 +837,14 @@ describe('Blocker 4: Real caller boundaries + explicit zero-reinit', () => {
           }, error: null });
           return chain;
         }
+        if (table === 'services') {
+          // #1792: the deposit step reads the booked service's own row
+          const chain: any = {};
+          chain.select = vi.fn(() => chain);
+          chain.eq = vi.fn(() => chain);
+          chain.maybeSingle = vi.fn().mockResolvedValue({ data: { is_class: false, price_is_variable: false }, error: null });
+          return chain;
+        }
         if (table === 'bot_sessions') {
           return {
             update: vi.fn().mockReturnValue({

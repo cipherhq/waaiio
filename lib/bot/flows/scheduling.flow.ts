@@ -3609,7 +3609,8 @@ export const schedulingFlow: FlowDefinition = {
         // Get payment amount
         const serviceDeposit = (d.service_deposit as number) || 0;
         const servicePrice = (d.service_price as number) || 0;
-        const servicePriceIsVariable = d._service_price_is_variable === true;
+        let servicePriceIsVariable = d._service_price_is_variable === true;
+        let serviceIsClass = false;
         const partySize = (d.party_size as number) || 1;
 
         // Apply promo discount to the service price before calculating deposit
@@ -3649,6 +3650,26 @@ export const schedulingFlow: FlowDefinition = {
           } catch {
             // Package lookup failed — proceed with normal payment (non-fatal)
           }
+        }
+
+        // #1792 (S7a): "is this a class" and "price varies" come from the booked service's own row — the same source
+        // the server quote reads — whatever path filled in the service (picker, keyword, rebook). Only a service
+        // booking reads it: appointments (service_id holds the appointment id), table reservations, package bookings
+        // and bookings with no service run exactly as before on the session values.
+        if (d.service_id && !isAppointmentBooking && !d._is_table_reservation && !packageEnrollmentId && ctx.business?.id) {
+          const { data: serviceRow, error: serviceRowErr } = await ctx.supabase
+            .from('services')
+            .select('is_class, price_is_variable')
+            .eq('id', d.service_id as string)
+            .eq('business_id', ctx.business.id)
+            .maybeSingle();
+          if (serviceRowErr || !serviceRow) {
+            logger.withContext({ op: 'scheduling.service-terms', businessId: ctx.business.id, serviceId: d.service_id, ...(serviceRowErr ? safeLogErrorContext(serviceRowErr) : {}) })
+              .error('[SCHEDULING] Could not read the booked service before payment');
+            return [{ type: 'text', text: await ctx.t('Your booking terms could not be verified. Please contact the business before retrying payment.') }];
+          }
+          serviceIsClass = serviceRow.is_class === true;
+          servicePriceIsVariable = serviceRow.price_is_variable === true;
         }
 
         // For restaurants: check business deposit_per_guest
@@ -3700,8 +3721,11 @@ export const schedulingFlow: FlowDefinition = {
         } else if (serviceDeposit > 0) {
           // Explicit deposit set on the service. #376: stale fixed-price
           // configuration must never initialize a payment above transaction total.
+          // #1792: a class deposit is per spot (Owner Q2), capped at the total for a fixed price, uncapped when the
+          // price varies — the same rule as private.scheduling_604_quote. Other services: one deposit per booking.
+          const requestedDeposit = serviceIsClass ? serviceDeposit * partySize : serviceDeposit;
           const depositAuthority = resolveRuntimeDeposit({
-            requestedDeposit: serviceDeposit,
+            requestedDeposit,
             transactionTotal: finalServicePrice * partySize,
             priceIsVariable: servicePriceIsVariable,
           });
@@ -3710,7 +3734,7 @@ export const schedulingFlow: FlowDefinition = {
             logger.warn('[SCHEDULING] Corrected invalid service deposit before payment initialization', {
               businessId: ctx.business?.id,
               serviceId: d.service_id,
-              requestedDeposit: serviceDeposit,
+              requestedDeposit,
               transactionTotal: finalServicePrice * partySize,
               correctedDeposit: totalDeposit,
               reason: depositAuthority.reason,
