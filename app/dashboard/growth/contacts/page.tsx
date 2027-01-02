@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -9,6 +9,7 @@ import EmptyState from '@/components/dashboard/EmptyState';
 import { buildContactsSearchFilter } from '@/lib/utils/sanitize';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { useSortState } from '@/lib/table-sort';
+import { contactConsentState, loadConsentIndex, readAllPages, type ContactConsentState } from '@/lib/growth/contact-consent-state';
 
 interface GrowthContact {
   id: string;
@@ -17,9 +18,9 @@ interface GrowthContact {
   phone: string | null;
   email: string | null;
   tags: string[] | null;
-  has_consent: boolean;
-  opted_out: boolean;
   created_at: string;
+  // Derived by the shared consent rule (#1776); growth_contacts has no consent columns.
+  consent: ContactConsentState;
 }
 
 type FilterType = 'all' | 'has_consent' | 'needs_consent' | 'opted_out';
@@ -27,7 +28,7 @@ type FilterType = 'all' | 'has_consent' | 'needs_consent' | 'opted_out';
 const PAGE_SIZE = 25;
 
 // Columns the server can sort by (whitelist). Phone is masked on screen, Tags is an
-// array and Consent is derived from two flags, so those stay unsorted on this paged list.
+// array and Consent is derived from other tables (#1776), so those stay unsorted.
 const SERVER_SORT_COLUMNS = { name: 'first_name', email: 'email', imported: 'created_at' } as const;
 type ContactSortKey = keyof typeof SERVER_SORT_COLUMNS;
 
@@ -43,10 +44,10 @@ function formatDate(iso: string): string {
 }
 
 function getConsentBadge(contact: GrowthContact) {
-  if (contact.opted_out) {
+  if (contact.consent === 'opted_out') {
     return { label: 'Opted Out', className: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' };
   }
-  if (contact.has_consent) {
+  if (contact.consent === 'has_consent') {
     return { label: 'Has Consent', className: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' };
   }
   return { label: 'Needs Consent', className: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300' };
@@ -56,58 +57,73 @@ export default function GrowthContactsPage() {
   const business = useBusiness();
   const supabase = createClient();
 
-  const [contacts, setContacts] = useState<GrowthContact[]>([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [allContacts, setAllContacts] = useState<GrowthContact[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const { sortKey, sortDirection, sortProps } = useSortState<ContactSortKey>({ onSortChange: () => setPage(0) });
+  // Only the latest load may write state, so a slow load can't overwrite a newer one.
+  const loadSeq = useRef(0);
 
+  // #1776: consent lives in customer_consents and messaging_opt_outs, keyed by phone, so the
+  // consent filters can't run in the contacts query. Search and sort still run on the server;
+  // every matching contact is read, classified by the shared rule (the Growth overview's), then
+  // filtered and paged here. A failed read shows an error, never an empty list.
   const loadContacts = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    let query = supabase
-      .from('growth_contacts')
-      .select('id, first_name, last_name, phone, email, tags, has_consent, opted_out, created_at', { count: 'exact' })
-      .eq('business_id', business.id);
-
-    if (sortKey) {
-      query = query.order(SERVER_SORT_COLUMNS[sortKey], { ascending: sortDirection === 'asc', nullsFirst: false });
-      if (sortKey === 'name') query = query.order('last_name', { ascending: sortDirection === 'asc', nullsFirst: false });
-      query = query.order('id', { ascending: false });
-    } else {
-      query = query.order('created_at', { ascending: false });
+    try {
+      const [rows, consentIndex] = await Promise.all([
+        readAllPages<Omit<GrowthContact, 'consent'>>(() => {
+          let query = supabase
+            .from('growth_contacts')
+            .select('id, first_name, last_name, phone, email, tags, created_at')
+            .eq('business_id', business.id);
+          if (sortKey) {
+            query = query.order(SERVER_SORT_COLUMNS[sortKey], { ascending: sortDirection === 'asc', nullsFirst: false });
+            if (sortKey === 'name') query = query.order('last_name', { ascending: sortDirection === 'asc', nullsFirst: false });
+          } else {
+            query = query.order('created_at', { ascending: false });
+          }
+          query = query.order('id', { ascending: false });
+          if (search.trim()) {
+            const orFilter = buildContactsSearchFilter(search);
+            if (orFilter) query = query.or(orFilter);
+          }
+          return query;
+        }),
+        loadConsentIndex(supabase, business.id),
+      ]);
+      if (seq !== loadSeq.current) return;
+      const now = Date.now();
+      setAllContacts(rows.map(r => ({ ...r, consent: contactConsentState(r.phone, consentIndex, now) })));
+      setLoadError(null);
+    } catch {
+      if (seq !== loadSeq.current) return;
+      setAllContacts([]);
+      setLoadError('Failed to load');
     }
-    query = query.range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
-
-    if (filter === 'has_consent') {
-      query = query.eq('has_consent', true).eq('opted_out', false);
-    } else if (filter === 'needs_consent') {
-      query = query.eq('has_consent', false).eq('opted_out', false);
-    } else if (filter === 'opted_out') {
-      query = query.eq('opted_out', true);
-    }
-
-    if (search.trim()) {
-      const orFilter = buildContactsSearchFilter(search);
-      if (orFilter) query = query.or(orFilter);
-    }
-
-    const { data, count } = await query;
-    setContacts((data as GrowthContact[]) || []);
-    setTotalCount(count ?? 0);
     setLoading(false);
-  }, [business.id, supabase, filter, search, page, sortKey, sortDirection]);
+  }, [business.id, supabase, search, sortKey, sortDirection]);
 
   useEffect(() => {
     loadContacts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [business.id, filter, search, page, sortKey, sortDirection]);
+  }, [business.id, search, sortKey, sortDirection]);
 
   // Reset page when filter or search changes
   useEffect(() => {
     setPage(0);
   }, [filter, search]);
+
+  const filtered = useMemo(
+    () => (filter === 'all' ? allContacts : allContacts.filter(c => c.consent === filter)),
+    [allContacts, filter],
+  );
+  const totalCount = filtered.length;
+  const contacts = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
   const totalPages = Math.ceil(totalCount / PAGE_SIZE);
 
@@ -175,8 +191,12 @@ export default function GrowthContactsPage() {
         </div>
       )}
 
+      {!loading && loadError && (
+        <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button type="button" onClick={loadContacts} className="underline">Try again</button></p>
+      )}
+
       {/* Empty state */}
-      {!loading && contacts.length === 0 && (
+      {!loading && !loadError && contacts.length === 0 && (
         <EmptyState
           icon={'\uD83D\uDCCB'}
           title="No contacts found"
@@ -187,7 +207,7 @@ export default function GrowthContactsPage() {
       )}
 
       {/* Contacts table */}
-      {!loading && contacts.length > 0 && (
+      {!loading && !loadError && contacts.length > 0 && (
         <>
           <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
             {totalCount} contact{totalCount !== 1 ? 's' : ''}

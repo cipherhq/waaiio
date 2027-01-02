@@ -8,6 +8,7 @@ import { PageHelp } from '@/components/dashboard/PageHelp';
 import EmptyState from '@/components/dashboard/EmptyState';
 import { useOwnNumberInUse } from '@/hooks/useOwnNumberInUse';
 import { getBalance } from '@/lib/growth/credit-service';
+import { contactConsentState, loadConsentIndex, readAllPages } from '@/lib/growth/contact-consent-state';
 
 interface GrowthMetrics {
   totalContacts: number;
@@ -55,29 +56,15 @@ export default function GrowthOverviewPage() {
   //   Need Consent = every other contact who is not opted out;
   //   Credits      = getBalance().available;
   //   Recent activity = the latest imports and campaigns.
-  // "Opted out" is an active messaging_opt_outs row (resubscribed_at IS NULL) on the
-  // whatsapp or all channel, as in ruleOptOutState. Global rows (business_id NULL)
-  // are not readable by the shop owner (237 owners_read), so only this business's
-  // rows count here. Phones are compared by digits: opt-outs and consents are
-  // stored with a leading +, imported contacts as imported.
+  // The consent and opt-out rule is lib/growth/contact-consent-state.ts, shared
+  // with the Contacts page (#1776).
   // Any failed read shows an error, never zeros.
   const loadData = useCallback(async () => {
     const seq = ++loadSeq.current;
     setLoading(true);
-    const PAGE = 1000;
-    const digits = (phone: unknown) => String(phone ?? '').replace(/\D/g, '');
-    async function readAll<T>(build: () => any): Promise<T[]> {
-      const rows: T[] = [];
-      for (let from = 0; ; from += PAGE) {
-        const { data, error } = await build().range(from, from + PAGE - 1);
-        if (error) throw error;
-        rows.push(...((data || []) as T[]));
-        if (!data || data.length < PAGE) return rows;
-      }
-    }
 
     try {
-      const [contactsRes, optOutRes, contacts, consents, activeOptOuts, importsRes, campaignsRes, credits] = await Promise.all([
+      const [contactsRes, optOutRes, contacts, consentIndex, importsRes, campaignsRes, credits] = await Promise.all([
         // Imported contacts
         supabase
           .from('growth_contacts')
@@ -91,27 +78,12 @@ export default function GrowthOverviewPage() {
           .eq('business_id', business.id)
           .in('channel', ['whatsapp', 'all'])
           .is('resubscribed_at', null),
-        readAll<{ id: string; phone: string }>(() => supabase
+        readAllPages<{ id: string; phone: string }>(() => supabase
           .from('growth_contacts')
           .select('id, phone')
           .eq('business_id', business.id)
           .order('id', { ascending: true })),
-        // Newest first, so the first row per phone is that phone's latest consent.
-        readAll<{ id: string; phone: string; status: string | null; expires_at: string | null }>(() => supabase
-          .from('customer_consents')
-          .select('id, phone, status, expires_at')
-          .eq('business_id', business.id)
-          .eq('channel', 'whatsapp')
-          .eq('purpose', 'marketing')
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: true })),
-        readAll<{ id: string; phone: string }>(() => supabase
-          .from('messaging_opt_outs')
-          .select('id, phone')
-          .eq('business_id', business.id)
-          .in('channel', ['whatsapp', 'all'])
-          .is('resubscribed_at', null)
-          .order('id', { ascending: true })),
+        loadConsentIndex(supabase, business.id),
         supabase
           .from('growth_imports')
           .select('id, filename, created_at')
@@ -132,21 +104,12 @@ export default function GrowthOverviewPage() {
       if (seq !== loadSeq.current) return;
 
       const now = Date.now();
-      const latestConsent = new Map<string, { status: string | null; expires_at: string | null }>();
-      for (const c of consents) {
-        const key = digits(c.phone);
-        if (key && !latestConsent.has(key)) latestConsent.set(key, c);
-      }
-      const optedOut = new Set(activeOptOuts.map(o => digits(o.phone)));
       let whatsappEligible = 0;
       let needConsent = 0;
       for (const contact of contacts) {
-        const key = digits(contact.phone);
-        if (optedOut.has(key)) continue;
-        const consent = latestConsent.get(key);
-        const granted = consent?.status === 'granted' && !(consent.expires_at && new Date(consent.expires_at).getTime() < now);
-        if (granted) whatsappEligible++;
-        else needConsent++;
+        const state = contactConsentState(contact.phone, consentIndex, now);
+        if (state === 'has_consent') whatsappEligible++;
+        else if (state === 'needs_consent') needConsent++;
       }
 
       setMetrics({

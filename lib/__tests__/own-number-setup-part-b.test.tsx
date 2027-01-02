@@ -240,7 +240,8 @@ describe('I7: Growth campaigns hidden on an own number', () => {
     await waitFor(() => expect(answer).toBeTypeOf('function'));
     expect(container.innerHTML).toBe('');
     answer(Response.json({ in_use: false }));
-    expect(await screen.findAllByText('Create Campaign')).not.toHaveLength(0);
+    // #1776: Create Campaign is hidden (Owner decision 2027-01-02), so the page heading marks that it rendered.
+    expect(await screen.findByRole('heading', { name: 'Campaigns' })).toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
   });
   it('own-number shop: no link, and the page sends the owner back to Growth', async () => {
