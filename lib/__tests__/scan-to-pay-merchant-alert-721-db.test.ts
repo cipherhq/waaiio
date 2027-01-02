@@ -28,6 +28,9 @@ if (!dbUrl) throw new Error('TEST_DATABASE_URL is required for the M721 Scan to 
 const ROOT = join(__dirname, '..', '..');
 const M511 = join(ROOT, 'supabase/migrations/511_merchant_notifications.sql');
 const M721 = join(ROOT, 'supabase/migrations/721_scan_to_pay_merchant_alert.sql');
+// M723 (Waaiio Pay) later rewrites capture_merchant_notification in place: roll it back first, reapply it last.
+const M723 = join(ROOT, 'supabase/migrations/723_waaiio_pay_table_bills.sql');
+const M723_ROLLBACK = join(ROOT, 'docs/ops/723-waaiio-pay-table-bills-rollback.sql');
 const ROLLBACK = join(ROOT, 'docs/ops/721-scan-to-pay-merchant-alert-rollback.sql');
 
 function psql(sql: string): string {
@@ -176,18 +179,28 @@ describe('M721 Scan to Pay shop alert (real PostgreSQL)', () => {
   });
 
   it('rollback restores the M511 body exactly (no Scan to Pay alert); re-applying M721 restores the M721 body', () => {
-    const m721Md5 = bodyMd5();
-    const m511Body = /capture_merchant_notification\(\) RETURNS trigger[^$]*\$\$([\s\S]*?)\$\$;/.exec(readFileSync(M511, 'utf8'))?.[1];
-    expect(m511Body).toBeTruthy();
-    psqlFile(ROLLBACK);
-    expect(psql(`SELECT prosrc = $body$${m511Body}$body$ FROM pg_proc WHERE oid='public.capture_merchant_notification()'::regprocedure;`)).toBe('t');
-    const before = scanPayment();
-    finalize(before);
-    expect(rows(`source_id='${before}'`)).toHaveLength(0);
-    psqlFile(M721);
-    expect(bodyMd5()).toBe(m721Md5);
-    const after = scanPayment();
-    finalize(after);
-    expect(rows(`source_id='${after}'`)).toHaveLength(2);
+    const headMd5 = bodyMd5();
+    const hasM723 = psql(`SELECT to_regclass('public.table_bills') IS NOT NULL;`) === 't';
+    if (hasM723) psqlFile(M723_ROLLBACK);
+    try {
+      const m721Md5 = bodyMd5();
+      const m511Body = /capture_merchant_notification\(\) RETURNS trigger[^$]*\$\$([\s\S]*?)\$\$;/.exec(readFileSync(M511, 'utf8'))?.[1];
+      expect(m511Body).toBeTruthy();
+      psqlFile(ROLLBACK);
+      expect(psql(`SELECT prosrc = $body$${m511Body}$body$ FROM pg_proc WHERE oid='public.capture_merchant_notification()'::regprocedure;`)).toBe('t');
+      const before = scanPayment();
+      finalize(before);
+      expect(rows(`source_id='${before}'`)).toHaveLength(0);
+      psqlFile(M721);
+      expect(bodyMd5()).toBe(m721Md5);
+      const after = scanPayment();
+      finalize(after);
+      expect(rows(`source_id='${after}'`)).toHaveLength(2);
+    } finally {
+      // Restore the head even when an assertion above fails: M721 first (idempotent), then M723.
+      psqlFile(M721);
+      if (hasM723) psqlFile(M723);
+    }
+    expect(bodyMd5()).toBe(headMd5);
   });
 });
