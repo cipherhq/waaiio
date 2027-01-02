@@ -252,6 +252,16 @@ describe('#1712 bank-transfer ticket payment confirmed: tickets created and sent
     expect(h.rpcs.some(r => /fee|claim_payment_finalization/.test(r.name))).toBe(false);
   });
 
+  it('#1813 (Owner 2027-01-02): no owner "new booking" alert for a ticket transfer the shop just confirmed', async () => {
+    const notify = await import('@/lib/bot/flows/shared/notify-owner');
+    vi.mocked(notify.notifyOwnerNewBooking).mockClear();
+    vi.mocked(notify.notifyOwnerNewPayment).mockClear();
+    expect((await confirm(true)).status).toBe(200);
+    expect(rpcCalls('finalize_payment_confirmation')).toHaveLength(1);
+    expect(notify.notifyOwnerNewBooking).not.toHaveBeenCalled();
+    expect(notify.notifyOwnerNewPayment).not.toHaveBeenCalled();
+  });
+
   it('a second click on the confirmed transfer issues and sends nothing', async () => {
     await confirm(true);
     h.sends.length = 0;

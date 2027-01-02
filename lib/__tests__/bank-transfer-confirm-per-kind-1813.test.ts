@@ -40,7 +40,10 @@ vi.mock('@/lib/pdf/receipt-generator', () => ({ generateReceiptPdf: vi.fn(async 
 vi.mock('@/lib/bot/flows/shared/notify-owner', () => ({
   notifyOwnerNewPayment: vi.fn(async () => undefined),
   notifyOwnerNewBooking: vi.fn(async () => undefined),
+  notifyOwnerNewInvoicePayment: vi.fn(async () => undefined),
+  notifyOwnerNewDonation: vi.fn(async () => undefined),
 }));
+vi.mock('@/lib/payments/payment-notification', () => ({ createPaymentNotification: vi.fn(async () => undefined) }));
 vi.mock('@/lib/email/client', () => ({ sendEmail: vi.fn(async () => ({ success: true, id: 'e1' })) }));
 vi.mock('@/lib/merchant-notifications/compatibility', () => ({ hasMerchantNotificationIntent: vi.fn(async () => false) }));
 vi.mock('@/lib/bot/automation/sequence-service', () => ({ triggerSequences: vi.fn(async () => undefined) }));
@@ -81,6 +84,7 @@ vi.mock('@/lib/channels/channel-resolver', () => ({
 
 const BUSINESS_ID = 'biz-1712';
 const PAYMENT_ID = 'pay-1712';
+const OWNER_EMAIL = 'owner-1813@example.test';
 function booking() {
   return {
     id: 'bk-1712', payment_id: PAYMENT_ID, guest_phone: '+2348000001712', guest_email: null, guest_name: 'Ada',
@@ -125,7 +129,7 @@ function tableData(table: string, sel: string): unknown {
       if (sel === 'id') return { id: PAYMENT_ID };
       if (sel.includes('refund_amount')) return [{ amount: 6000, refund_amount: 0 }];
       return { gateway: 'direct', payment_method: 'bank_transfer', metadata: h.state.payment.metadata };
-    case 'businesses': return { name: 'TestBiz', country_code: 'NG', subscription_tier: 'pro', is_whitelabel: false, logo_url: null, owner_id: null, metadata: {} };
+    case 'businesses': return { name: 'TestBiz', country_code: 'NG', subscription_tier: 'pro', is_whitelabel: false, logo_url: null, owner_id: 'owner-1813', metadata: {} };
     case 'event_ticket_types': return [];
     case 'reservations': return { id: 'rs-1813', guest_phone: '+2348000001712', reference_code: 'WA-RS-1813', business_id: BUSINESS_ID,
       guest_name: 'Ada', check_in: '2027-02-01', check_out: '2027-02-03', total_amount: 0, deposit_amount: null,
@@ -146,9 +150,11 @@ function from(table: string) {
   let op = 'select';
   let sel = '';
   let ids: string[] = [];
+  let byId = '';
   const b: Record<string, unknown> = {};
-  for (const m of ['eq', 'neq', 'is', 'not', 'or', 'order', 'limit', 'like', 'gte', 'lte', 'gt', 'lt', 'filter', 'match', 'range', 'contains']) b[m] = () => b;
+  for (const m of ['neq', 'is', 'not', 'or', 'order', 'limit', 'like', 'gte', 'lte', 'gt', 'lt', 'filter', 'match', 'range', 'contains']) b[m] = () => b;
   b.in = (_c: string, v: string[]) => { ids = v; return b; };
+  b.eq = (c: string, v: string) => { if (c === 'id') byId = v; return b; };
   b.select = (s = '') => { if (op === 'select' || op === 'update') sel = s; return b; };
   b.insert = () => { op = 'insert'; h.inserts.push(table); return b; };
   b.update = () => { op = 'update'; return b; };
@@ -160,6 +166,8 @@ function from(table: string) {
     }
     // Customer email lookups (sendOrEmail's findCustomerEmail) find none.
     if (table === 'customer_profiles' || (table === 'bookings' && sel === 'guest_email')) return { data: [], error: null };
+    // Only the shop owner's profile has an email (the owner alert's address).
+    if (table === 'profiles') return { data: byId === 'owner-1813' && sel === 'email' ? { email: OWNER_EMAIL } : null, error: null };
     return { data: tableData(table, sel), error: null };
   };
   b.single = () => Promise.resolve(resolve());
@@ -342,5 +350,66 @@ describe('#1813 unchanged', () => {
     expect((await confirm(true)).status).toBe(409);
     expect(rpcCalls('claim_payment_confirmation')).toHaveLength(0);
     expect(h.sends).toEqual([]);
+  });
+});
+
+// #1813 (Owner 2027-01-02, option C): a transfer the shop just confirmed gets everything a card payer
+// gets except the owner "payment received" alert (in-app, WhatsApp, email).
+describe('#1813 no owner alert on the transfer confirm and approve path; a card payment still alerts', () => {
+  async function ownerAlerts() {
+    const notify = await import('@/lib/bot/flows/shared/notify-owner');
+    const { createNotification } = await import('@/lib/bot/flows/shared/notifications');
+    const { createPaymentNotification } = await import('@/lib/payments/payment-notification');
+    const { sendEmail } = await import('@/lib/email/client');
+    return {
+      whatsapp: [notify.notifyOwnerNewPayment, notify.notifyOwnerNewBooking, notify.notifyOwnerNewInvoicePayment, notify.notifyOwnerNewDonation]
+        .reduce((n, f) => n + vi.mocked(f).mock.calls.length, 0),
+      inApp: vi.mocked(createNotification).mock.calls.length + vi.mocked(createPaymentNotification).mock.calls.length
+        + h.inserts.filter(t => t === 'notifications').length,
+      email: vi.mocked(sendEmail).mock.calls.filter(c => (c[0] as { to?: string }).to === OWNER_EMAIL).length,
+    };
+  }
+  beforeEach(async () => { vi.clearAllMocks(); });
+
+  it.each([
+    ['a service booking', () => setKind('booking', 'scheduling')],
+    ['a giving payment', () => setKind('booking', 'payment', 'giving')],
+    ['a stay', () => setKind('reservation')],
+    ['a campaign donation', () => setKind('campaign')],
+    ['an invoice', () => setKind('invoice')],
+  ])('Confirm & Approve, %s: no owner alert of any kind, and the owner-alert steps still complete', async (_label, arrange) => {
+    arrange();
+    expect((await confirm(true)).status).toBe(200);
+    expect(rpcCalls('finalize_payment_confirmation')).toHaveLength(1);
+    // The route's own dashboard record is not a Stage 3 alert; Stage 3 adds none.
+    const alerts = await ownerAlerts();
+    expect(alerts.whatsapp).toBe(0);
+    expect(alerts.email).toBe(0);
+    const { createPaymentNotification } = await import('@/lib/payments/payment-notification');
+    expect(createPaymentNotification).not.toHaveBeenCalled();
+    expect(h.inserts.filter(t => t === 'notifications')).toHaveLength(0);
+  });
+
+  it('Approve later (a stay): no owner alert either', async () => {
+    setKind('reservation');
+    h.state.confirmResult = { confirmed: true, approved: false, payment_id: PAYMENT_ID };
+    await confirm(false);
+    vi.clearAllMocks();
+    expect((await approveBooking()).status).toBe(200);
+    const alerts = await ownerAlerts();
+    expect([alerts.whatsapp, alerts.email, alerts.inApp]).toEqual([0, 0, 0]);
+  });
+
+  it('a card payment (the shared confirmation without the transfer flag, as the webhooks call it) still alerts the owner', async () => {
+    setKind('booking', 'scheduling');
+    const { sendProactiveConfirmation } = await import('@/lib/payments/send-confirmation');
+    const result = await sendProactiveConfirmation(service as never, { id: PAYMENT_ID, amount: 6000, ...links(), order_id: null } as never,
+      { logPrefix: '[WEBHOOK]', exactEntityFamily: true });
+    expect(result.status).toBe('completed');
+    const alerts = await ownerAlerts();
+    expect(alerts.whatsapp).toBe(1);
+    expect(alerts.email).toBe(1);
+    const { createPaymentNotification } = await import('@/lib/payments/payment-notification');
+    expect(createPaymentNotification).toHaveBeenCalledTimes(1);
   });
 });

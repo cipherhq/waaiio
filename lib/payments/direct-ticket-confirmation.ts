@@ -16,7 +16,9 @@ export async function confirmDirectTicketPayment(supabase: SupabaseClient, payme
     const { resumeDirectNonOrderConfirmation } = await import('@/lib/payments/authority');
     const { sendProactiveConfirmation } = await import('@/lib/payments/send-confirmation');
     const lifecycle = await resumeDirectNonOrderConfirmation(supabase, paymentId,
-      (sb, pay, opts) => sendProactiveConfirmation(sb, pay, { logPrefix, exactEntityFamily: opts?.exactEntityFamily }));
+      (sb, pay, opts) => sendProactiveConfirmation(sb, pay, { logPrefix, exactEntityFamily: opts?.exactEntityFamily,
+        // Owner 2027-01-02: the shop just confirmed this transfer itself, so no owner alert.
+        skipOwnerAlerts: true }));
     if (lifecycle.status !== 'completed' && lifecycle.status !== 'already_completed') {
       logger.error(`${logPrefix} Transfer confirmation for payment ${paymentId} ended ${lifecycle.status}: ${lifecycle.reason}`);
       Sentry.captureException(new Error(`Bank-transfer confirmation ${lifecycle.status}: ${lifecycle.reason}`), {
