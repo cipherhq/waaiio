@@ -103,7 +103,7 @@ const REBOOKS: Array<[string, Record<string, unknown>, string]> = [
   ['a table with no offer', { ...common, active_capability: 'table_reservation', party_size: 2, _is_table_reservation: true, _table_id: 'tbl-1', _seating_duration: 90 }, 'book_table_atomic'],
 ];
 
-async function cancelAt(stepId: 'create_booking' | 'saved_card_prompt', ctx: FlowContext) {
+async function cancelAt(stepId: 'create_booking' | 'saved_card_prompt' | 'confirmation', ctx: FlowContext) {
   const step = getStep(await flow(), stepId);
   const v = await step.validate(stepId === 'create_booking' ? 'cancel_booking' : 'go_back', ctx);
   expect(v.valid).toBe(true);
@@ -134,7 +134,7 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
-  it.each(['create_booking', 'saved_card_prompt'] as const)('Cancel at %s: back to the menu with the cancelled booking and payment references gone', async stepId => {
+  it.each(['create_booking', 'saved_card_prompt', 'confirmation'] as const)('Cancel at %s: back to the menu with the cancelled booking and payment references gone', async stepId => {
     const ctx = ctxFor(inProgress(), stepId);
     expect(await cancelAt(stepId, ctx)).toBe('select_capability');
     const d = ctx.session.session_data;
@@ -143,7 +143,8 @@ describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
     expect(d).toMatchObject({ _inbound_channel_id: 'channel-1791', first_name: 'Ada', last_name: 'Obi' });
   });
 
-  it.each(['create_booking', 'saved_card_prompt'] as const)('Cancel at %s cancels the pending booking itself before its reference is cleared', async stepId => {
+  // confirmation: Back from payment shows the summary again with the booking already created (Codex 5119792383)
+  it.each(['create_booking', 'saved_card_prompt', 'confirmation'] as const)('Cancel at %s cancels the pending booking itself before its reference is cleared', async stepId => {
     const ctx = ctxFor(inProgress(), stepId);
     await cancelAt(stepId, ctx);
     const bookingsCalls = ctx.supabase.from.mock.results
@@ -154,9 +155,18 @@ describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
     expect(ctx.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Booking cancelled') }));
   });
 
-  it('Cancel at saved_card_prompt after payment already confirmed the booking: flow ends, booking kept (payment confirmation replies, as at create_booking)', async () => {
-    const ctx = ctxFor(inProgress(), 'saved_card_prompt', true);
-    expect(await cancelAt('saved_card_prompt', ctx)).toBeNull();
+  it('Cancel at the summary before any booking exists: no booking touched, no cancel message, back to the menu (unchanged)', async () => {
+    const d: Record<string, unknown> = inProgress();
+    for (const k of Object.keys(CANCELLED_TRANSACTION)) delete d[k];
+    const ctx = ctxFor(d, 'confirmation');
+    expect(await cancelAt('confirmation', ctx)).toBe('select_capability');
+    expect(ctx.supabase.from).not.toHaveBeenCalledWith('bookings');
+    expect(ctx.sender.sendText).not.toHaveBeenCalled();
+  });
+
+  it.each(['saved_card_prompt', 'confirmation'] as const)('Cancel at %s after payment already confirmed the booking: flow ends, booking kept (payment confirmation replies, as at create_booking)', async stepId => {
+    const ctx = ctxFor(inProgress(), stepId, true);
+    expect(await cancelAt(stepId, ctx)).toBeNull();
     expect(ctx.session.session_data).toMatchObject({ booking_id: 'bk-old', reference_code: 'OLD1' });
     expect(ctx.sender.sendText).not.toHaveBeenCalled();
   });

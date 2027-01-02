@@ -3312,6 +3312,12 @@ export const schedulingFlow: FlowDefinition = {
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const response = input.toLowerCase();
         if ((response === 'cancel' || response === 'go_back') || response === 'no') {
+          // #1791: back on the summary after the booking was created (Back from payment): cancel that pending booking
+          // with the payment step's guarded cancel before next() clears its reference; a booking payment confirmed is kept.
+          if (ctx.session.session_data.booking_id) {
+            const createBooking = schedulingFlow.steps.find(s => s.id === 'create_booking')!;
+            return createBooking.validate('cancel_booking', ctx);
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
         if (response === 'confirm' || response === 'yes') {
@@ -3340,6 +3346,8 @@ export const schedulingFlow: FlowDefinition = {
         // Back to the menu with a fresh session, as the menu button does (repeatSessionData): no cancel flag, or a
         // later class or date pick would end the flow, and no old booking or payment to reuse (#1791)
         if (d._action === 'cancel') { const keep = repeatSessionData(d); for (const key of Object.keys(d)) if (!(key in keep)) delete d[key]; return 'select_capability'; }
+        // Cancel after payment already confirmed the booking: payment confirmation owns the reply (as create_booking)
+        if (d._action === 'already_confirmed') return null;
         // New time after the last was taken (#919): name, referral and email were already given
         if (backFromTakenTime) return 'create_booking';
         return 'collect_name';
