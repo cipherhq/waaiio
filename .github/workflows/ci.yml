@@ -5827,7 +5827,7 @@ jobs:
           test -f $f
           createdb --template=waaiio_release_oracle s2p_fee_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=s2p-fee.json
-          node -e "const r=require('./s2p-fee.json');if(r.numTotalTests!==26||r.numPassedTests!==26||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 26/26');process.exit(1)}console.log('Scan to Pay fee and settlement: 26 passed, 0 skipped')"
+          node -e "const r=require('./s2p-fee.json');if(r.numTotalTests!==27||r.numPassedTests!==27||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 27/27');process.exit(1)}console.log('Scan to Pay fee and settlement: 27 passed, 0 skipped')"
       - name: "Scan to Pay confirmation (full replay, PG17)"
         env:
           PGHOST: localhost
@@ -5842,6 +5842,20 @@ jobs:
           createdb --template=waaiio_release_oracle s2p_confirm_test
           npx vitest run $f --testTimeout=120000 --reporter=verbose --reporter=json --outputFile.json=s2p-confirm.json
           node -e "const r=require('./s2p-confirm.json');if(r.numTotalTests!==7||r.numPassedTests!==7||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 7/7');process.exit(1)}console.log('Scan to Pay confirmation: 7 passed, 0 skipped')"
+      - name: "M722 Scan to Pay contact erase (full replay, PG17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/m722_test
+        run: |
+          set -euo pipefail
+          f=lib/__tests__/scan-to-pay-contact-erase-722-db.test.ts
+          test -f $f
+          createdb --template=waaiio_release_oracle m722_test
+          npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m722.json
+          node -e "const r=require('./m722.json');if(r.numTotalTests!==17||r.numPassedTests!==17||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 17/17');process.exit(1)}console.log('M722 Scan to Pay contact erase: 17 passed, 0 skipped')"
       - name: "QA-shop seed (full replay, PG17)"
         env:
           PGHOST: localhost
