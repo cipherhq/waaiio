@@ -92,6 +92,19 @@ describe('#1723 Questions section on the shop page', () => {
     expect(questionsRegion()).toBeNull();
   });
 
+  it('a FAQ read that throws still renders the shop, with no section, never Not Found (Graphify on #1806)', async () => {
+    seedWithFaqs([]);
+    Object.defineProperty(db.tables, 'business_faq', { configurable: true, get() { throw new Error('connection reset'); } });
+    try {
+      await renderShop();
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Scent House');
+      expect(screen.getByText('Oud Royale')).toBeTruthy();
+      expect(questionsRegion()).toBeNull();
+    } finally {
+      delete db.tables.business_faq;
+    }
+  });
+
   it('shows merchant text as text, never HTML, and keeps line breaks', async () => {
     seedWithFaqs([faq({ question: '<b>Bold?</b>', answer: 'Line one\nLine two <img src=x onerror="alert(1)">' })]);
     await renderShop();

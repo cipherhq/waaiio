@@ -201,7 +201,7 @@ export default function FAQPage() {
   async function handleAddSuggested(suggested: SuggestedFaq) {
     setSaving(true);
     try {
-      await fetch('/api/faq', {
+      const res = await fetch('/api/faq', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -211,7 +211,15 @@ export default function FAQPage() {
           keywords: [],
         }),
       });
-      fetchFaqs();
+      // Same message as a failed manual save; the suggestion stays offered.
+      if (!res.ok) {
+        alert('Failed to save FAQ. Please try again.');
+        return;
+      }
+      // Stay busy until the list shows the new FAQ, so the card cannot be added twice.
+      await fetchFaqs();
+    } catch {
+      alert('Failed to save FAQ. Please try again.');
     } finally {
       setSaving(false);
     }

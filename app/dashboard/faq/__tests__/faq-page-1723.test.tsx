@@ -5,7 +5,7 @@
  * changed: the sidebar link and its hover title, the AI Settings switch and the weekly tip.
  */
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -25,7 +25,8 @@ vi.mock('@/components/dashboard/DashboardProvider', () => ({
   useIsReseller: () => false,
 }));
 vi.mock('next/link', () => ({ default: ({ children, href, ...props }: React.PropsWithChildren<{ href: string }>) => <a href={href} {...props}>{children}</a> }));
-vi.mock('next/image', () => ({ default: (props: Record<string, unknown>) => <img {...props} /> }));
+// eslint-disable-next-line @next/next/no-img-element -- a plain stand-in for next/image in jsdom
+vi.mock('next/image', () => ({ default: ({ alt = '', ...props }: Record<string, unknown>) => <img alt={String(alt)} {...props} /> }));
 vi.mock('next/navigation', () => ({ usePathname: () => '/dashboard', useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
@@ -259,6 +260,51 @@ describe('#1723 F23: suggestions filled from the shop\'s settings', () => {
     await renderPage();
     const listCard = (await screen.findAllByText('What are your hours?')).find(el => el.tagName === 'H3')!.closest('div.cursor-pointer')!;
     expect(listCard.textContent).toContain('Monday: 09:00 - 17:00');
+    expect(state.calls).toHaveLength(1);
+  });
+});
+
+describe('#1723 F23: a suggested FAQ that fails to save (Graphify on #1806)', () => {
+  const hours = () => within(suggestion('What are your hours?')!).getByRole('button', { name: '+ Add This FAQ' });
+  function stubFetch(post: () => Promise<Response>, list: () => Promise<Response> = async () => new Response(JSON.stringify({ faqs: state.faqs }), { status: 200 })) {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if ((init?.method || 'GET') !== 'GET') { state.calls.push({ method: init!.method!, body: JSON.parse(String(init!.body)) }); return post(); }
+      return list();
+    }));
+  }
+
+  it.each([
+    ['the server refuses it', async () => new Response(JSON.stringify({ error: 'nope' }), { status: 500 })],
+    ['the request fails', async () => { throw new TypeError('offline'); }],
+  ])('tells the owner when %s, as a failed manual save does, and keeps the suggestion offered', async (_l, post) => {
+    const alert = vi.fn();
+    vi.stubGlobal('alert', alert);
+    stubFetch(post as () => Promise<Response>);
+    await renderPage();
+    fireEvent.click(hours());
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Failed to save FAQ. Please try again.'));
+    expect(state.calls).toHaveLength(1);
+    await waitFor(() => expect((hours() as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it('keeps the add button busy until the list has reloaded, so one suggestion cannot be saved twice', async () => {
+    let releaseList: (() => void) | null = null;
+    let posted = false;
+    stubFetch(
+      async () => { posted = true; return new Response(JSON.stringify({ faq: {} }), { status: 200 }); },
+      () => posted
+        ? new Promise<Response>(resolve => { releaseList = () => resolve(new Response(JSON.stringify({ faqs: [faqRow({ question: 'What are your hours?' })] }), { status: 200 })); })
+        : Promise.resolve(new Response(JSON.stringify({ faqs: [] }), { status: 200 })),
+    );
+    await renderPage();
+    fireEvent.click(hours());
+    await waitFor(() => expect(releaseList).not.toBeNull());
+    // Saved, list not back yet: the button is still disabled, and a second click sends nothing.
+    expect((hours() as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(hours());
+    expect(state.calls).toHaveLength(1);
+    await act(async () => { releaseList!(); });
+    await waitFor(() => expect(within(suggestion('What are your hours?')!).queryByRole('button', { name: '+ Add This FAQ' })).toBeNull());
     expect(state.calls).toHaveLength(1);
   });
 });
