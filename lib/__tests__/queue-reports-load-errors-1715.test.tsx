@@ -1,0 +1,193 @@
+// @vitest-environment jsdom
+/**
+ * #1715: the Queue and Document Share pages read their tables as the signed-in
+ * merchant. On staging those reads were refused and both pages showed an empty
+ * list ("No queue entries today", "No documents found"). A failed read now shows
+ * "Failed to load" with Try again and keeps rows already shown; a failed walk-in
+ * add shows the Owner's wording (option A) and keeps what was typed. Renders the
+ * real pages; only the database client and dashboard context are stubbed.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+
+type Result = { data: unknown; error: unknown; count?: number | null };
+const m = vi.hoisted(() => ({
+  rows: {} as Record<string, unknown[]>,
+  failRead: new Set<string>(),
+  failInsert: false,
+  failRpc: false,
+  inserts: [] as unknown[],
+  onChange: null as null | (() => void),
+}));
+
+const denied = { code: '42501', message: 'permission denied' };
+
+vi.mock('@/components/dashboard/DashboardProvider', () => ({
+  useBusiness: () => ({ id: 'biz-1', name: 'TestBiz', country_code: 'NG', subscription_tier: 'pro', metadata: {} }),
+  useRequireCapability: () => true,
+}));
+vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
+vi.mock('@/components/dashboard/ConsentedCustomerPicker', () => ({ ConsentedCustomerPicker: () => null }));
+vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => ({
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      let head = false;
+      for (const k of ['eq', 'in', 'order', 'limit']) q[k] = () => q;
+      q.select = (_c: string, o?: { head?: boolean }) => { head = !!o?.head; return q; };
+      q.insert = (row: unknown) => ({
+        then: (resolve: (v: Result) => void) => {
+          if (m.failInsert) return resolve({ data: null, error: denied });
+          m.inserts.push(row);
+          return resolve({ data: null, error: null });
+        },
+      });
+      q.then = (resolve: (v: Result) => void) => {
+        if (m.failRead.has(table)) return resolve({ data: null, error: denied, count: null });
+        const rows = m.rows[table] || [];
+        return resolve({ data: head ? null : rows, error: null, count: rows.length });
+      };
+      return q;
+    },
+    rpc: () => Promise.resolve(m.failRpc ? { data: null, error: denied } : { data: 2, error: null }),
+    channel: () => {
+      const c = { on: (_e: string, _f: unknown, cb: () => void) => { m.onChange = cb; return c; }, subscribe: () => c };
+      return c;
+    },
+    removeChannel: () => undefined,
+  }),
+}));
+
+import QueuePage from '@/app/dashboard/queue/page';
+import DocumentSharePage from '@/app/dashboard/reports/page';
+
+const today = new Date().toISOString();
+beforeEach(() => {
+  // jsdom has no browser Notification; the queue page uses it for staff alerts.
+  vi.stubGlobal('Notification', Object.assign(function Notification() {}, { permission: 'denied', requestPermission: vi.fn() }));
+  m.failRead = new Set();
+  m.failInsert = false;
+  m.failRpc = false;
+  m.inserts = [];
+  m.onChange = null;
+  m.rows = {
+    queue_entries: [{
+      id: 'q1', business_id: 'biz-1', customer_phone: '2348000000001', customer_name: 'Ada', queue_number: 1,
+      queue_date: today.slice(0, 10), status: 'waiting', channel: 'whatsapp', priority_level: 'normal', checked_in_at: today,
+      called_at: null, completed_at: null, estimated_wait_minutes: 0, created_at: today,
+    }],
+    customer_reports: [{
+      id: 'r1', business_id: 'biz-1', customer_phone: '2348000000001', customer_name: 'Ada', title: 'Blood test result',
+      file_path: 'biz-1/r1.pdf', status: 'pending', file_size: 1024, access_count: 0, created_at: today,
+    }],
+  };
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('Queue page (#1715)', () => {
+  it('shows today\'s queue when the read works', async () => {
+    render(<QueuePage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a failed read shows an error with Try again, not "No queue entries today"', async () => {
+    m.failRead.add('queue_entries');
+    render(<QueuePage />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Failed to load');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('No queue entries today.')).toBeNull();
+  });
+
+  it('Try again reloads and shows the queue once the read works', async () => {
+    m.failRead.add('queue_entries');
+    render(<QueuePage />);
+    await screen.findByRole('alert');
+    m.failRead.delete('queue_entries');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a failed refresh keeps the queue on screen, with the error above it', async () => {
+    render(<QueuePage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    m.failRead.add('queue_entries');
+    await act(async () => { m.onChange?.(); });
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
+    expect(screen.getByText('Ada')).toBeTruthy();
+  });
+
+  it('an empty queue still says "No queue entries today"', async () => {
+    m.rows.queue_entries = [];
+    render(<QueuePage />);
+    expect(await screen.findByText('No queue entries today.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  async function openWalkInAndAdd() {
+    render(<QueuePage />);
+    await screen.findByText('Ada');
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }));
+    fireEvent.change(screen.getByPlaceholderText('Name'), { target: { value: 'Bola' } });
+    const phone = screen.getAllByRole('textbox')[1];
+    fireEvent.change(phone, { target: { value: '2348000000002' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add' })); });
+  }
+
+  it.each([
+    ['the insert is refused', () => { m.failInsert = true; }],
+    ['the queue number cannot be read', () => { m.failRpc = true; }],
+  ])('a failed walk-in add (%s) shows the Owner\'s wording and keeps the form', async (_case, fail) => {
+    fail();
+    await openWalkInAndAdd();
+    expect((await screen.findByRole('alert')).textContent).toBe('Failed to add walk-in. Please try again.');
+    expect(screen.getByText('Add Walk-in Customer')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Name') as HTMLInputElement).value).toBe('Bola');
+    expect(m.inserts).toHaveLength(0);
+  });
+
+  it('a successful walk-in add closes the form with no error', async () => {
+    await openWalkInAndAdd();
+    expect(m.inserts).toHaveLength(1);
+    expect(screen.queryByText('Add Walk-in Customer')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('Document Share page (#1715)', () => {
+  it('shows the documents when the read works', async () => {
+    render(<DocumentSharePage />);
+    expect(await screen.findByText('Blood test result')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('a failed read shows an error with Try again, not "No documents found"', async () => {
+    m.failRead.add('customer_reports');
+    render(<DocumentSharePage />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Failed to load');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('No documents found.')).toBeNull();
+  });
+
+  it('a failed reload (after a delete) keeps the documents on screen, with the error above them', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{}', { status: 500 }))));
+    render(<DocumentSharePage />);
+    expect(await screen.findByText('Blood test result')).toBeTruthy();
+    m.failRead.add('customer_reports');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
+    expect(screen.getByText('Blood test result')).toBeTruthy();
+  });
+
+  it('no documents still says "No documents found"', async () => {
+    m.rows.customer_reports = [];
+    render(<DocumentSharePage />);
+    expect(await screen.findByText('No documents found.')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
