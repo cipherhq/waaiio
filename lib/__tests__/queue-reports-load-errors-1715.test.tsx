@@ -209,6 +209,20 @@ describe('Queue page (#1715)', () => {
     await act(async () => { release(); });
   });
 
+  it('after a failed first load, switching business drops the old error and shows Loading', async () => {
+    m.failRead.add('queue_entries');
+    const { rerender } = render(<QueuePage />);
+    await screen.findByRole('alert');
+    let release!: () => void;
+    m.holdRead = new Promise<void>(r => { release = r; });
+    m.failRead.delete('queue_entries');
+    m.businessId = 'biz-2';
+    await act(async () => { rerender(<QueuePage />); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Loading...')).toBeTruthy();
+    await act(async () => { release(); });
+  });
+
   it('a walk-in error for one business does not carry over to another', async () => {
     m.failInsert = true;
     const { rerender } = render(<QueuePage />);
@@ -296,6 +310,20 @@ describe('Document Share page (#1715)', () => {
     m.businessId = 'biz-2';
     await act(async () => { rerender(<DocumentSharePage />); });
     expect(screen.queryByText('Blood test result')).toBeNull();
+    expect(screen.getByText('Loading...')).toBeTruthy();
+    await act(async () => { release(); });
+  });
+
+  it('after a failed first load, switching business drops the old error and shows Loading (documents)', async () => {
+    m.failRead.add('customer_reports');
+    const { rerender } = render(<DocumentSharePage />);
+    await screen.findByRole('alert');
+    let release!: () => void;
+    m.holdRead = new Promise<void>(r => { release = r; });
+    m.failRead.delete('customer_reports');
+    m.businessId = 'biz-2';
+    await act(async () => { rerender(<DocumentSharePage />); });
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Loading...')).toBeTruthy();
     await act(async () => { release(); });
   });

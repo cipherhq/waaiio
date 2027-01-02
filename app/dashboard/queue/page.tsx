@@ -55,6 +55,8 @@ export default function QueuePage() {
   // Which business and day the shown entries belong to ("<business>:<date>"): after a
   // business switch or a date change, the previous queue must never stay on screen.
   const loadedFor = useRef<string | null>(null);
+  // The business and day the page last started loading, successful or not.
+  const requestedFor = useRef<string | null>(null);
 
   // Manual add form
   const [showAddForm, setShowAddForm] = useState(false);
@@ -142,12 +144,14 @@ export default function QueuePage() {
 
   useEffect(() => {
     // A different business or day: clear the old queue and show Loading until this one arrives.
-    if (loadedFor.current !== null && loadedFor.current !== `${business.id}:${today}`) {
+    const key = `${business.id}:${today}`;
+    if (requestedFor.current !== null && requestedFor.current !== key) {
       setEntries([]);
       setLoadError(null);
       setAddError(null);
       setLoading(true);
     }
+    requestedFor.current = key;
     fetchEntries();
 
     // Realtime subscription

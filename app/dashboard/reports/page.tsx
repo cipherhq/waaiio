@@ -48,6 +48,8 @@ export default function DocumentSharePage() {
   const loadSeq = useRef(0);
   // Which business the shown documents belong to (see fetchDocuments).
   const loadedFor = useRef<string | null>(null);
+  // The business the page last started loading, successful or not.
+  const requestedFor = useRef<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -95,11 +97,12 @@ export default function DocumentSharePage() {
 
   useEffect(() => {
     // A different business: clear the previous one's documents and show Loading until these arrive.
-    if (loadedFor.current !== null && loadedFor.current !== business.id) {
+    if (requestedFor.current !== null && requestedFor.current !== business.id) {
       setDocuments([]);
       setLoadError(null);
       setLoading(true);
     }
+    requestedFor.current = business.id;
     fetchDocuments();
   }, [business.id]);
 
