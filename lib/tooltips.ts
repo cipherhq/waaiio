@@ -46,7 +46,7 @@ export const PAGE_TOOLTIPS: Record<string, string> = {
   whatsapp: 'Customize your WhatsApp bot greeting, welcome buttons, templates, and the order of standard options and published custom flows.',
   'whatsapp/templates': 'WhatsApp message templates for proactive outreach — reminders, confirmations, and marketing messages.',
   'flow-editor': 'Customize your bot\'s conversation steps — change what it says, add conditions, and personalize the experience.',
-  faq: 'Add frequently asked questions and answers. Your bot will automatically respond when customers ask matching questions.',
+  faq: 'Add common questions and answers. They show on your shop\'s web page.',
   integrations: 'Connect Waaiio to your existing tools via webhooks. Receive real-time events when bookings, payments, or orders happen.',
   alerts: 'View and manage important notifications about your business — low stock, payment issues, and system updates.',
   settings: 'Manage business details, operating hours, payments, features and notifications. Under Features, open Notifications to confirm your personal WhatsApp alert number or invite team recipients.',
