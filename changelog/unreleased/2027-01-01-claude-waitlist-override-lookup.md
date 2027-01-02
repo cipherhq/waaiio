@@ -1,11 +1,12 @@
 ## 2027-01-01 — Merchant overrides on waitlist steps now apply
 
-**What changed:** The flow editor saves a step override under the flow the step belongs to (for the waitlist steps, flow type `waitlist`). When a booking step moved on to `waitlist_join` (the "no dates" and "class full" Join Waitlist taps), the bot loaded the next step's overrides under the session's main flow (`scheduling`), so a merchant's setting on the waitlist steps never applied. Moving into a waitlist step now reads the `waitlist` rows. When an override makes the bot bypass the waitlist ask's own "already asked" check, the ask's display and its next step also clear the one-time join marker, so it cannot skip a later visit.
+**What changed:** The flow editor saves a step override under the flow the step belongs to (for the waitlist steps, flow type `waitlist`). When a booking step moved on to `waitlist_join` (the "no dates" and "class full" Join Waitlist taps), the bot loaded the next step's overrides under the session's main flow (`scheduling`), so a merchant's setting on the waitlist steps never applied. Moving into the waitlist join or name step now reads the `waitlist` rows. When an override makes the bot bypass the waitlist ask's own "already asked" check, the ask's display and its next step also clear the one-time join marker, so it cannot skip a later visit.
 
-**What starts applying (merchants' saved but until now inactive overrides):** only on the three waitlist steps, when the bot moves into them from a booking:
+**What starts applying (merchants' saved but until now inactive overrides):** only on two waitlist steps, when the bot moves into them from a booking:
 - Join Waitlist (`waitlist_join`): skip / require / custom prompt
 - Collect Name (`waitlist_collect_name`): skip / require / custom prompt
-- Waitlist Confirmation (`waitlist_confirm`): skip / require / custom prompt
+
+Waitlist Confirmation (`waitlist_confirm`) keeps reading the main flow's overrides, as before. Its prompt writes the waitlist entry, and a Custom or Skip override replaces that prompt, so switching it on would confirm a customer who was never enrolled (review finding on this PR; tests cover both overrides).
 
 Nothing else changes. Overrides saved on steps of the other separate flows (crowdfunding, invoice, loyalty, feedback, chat) stay inactive on this path, as before.
 

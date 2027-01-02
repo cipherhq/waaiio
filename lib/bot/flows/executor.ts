@@ -132,12 +132,15 @@ function promptLogText(msg: PromptMessage): string {
 
 /**
  * Which flow_type's overrides apply when the bot moves into a step. The flow editor saves a step's
- * override under the flow the step belongs to (step-manifest), so the waitlist steps, reached from
- * a booking, read the 'waitlist' rows. Every other step found in another flow keeps the primary
- * flow's rows, as before (those flows' saved rows are deliberately not switched on here).
+ * override under the flow the step belongs to (step-manifest), so the waitlist join and name steps,
+ * reached from a booking, read the 'waitlist' rows. waitlist_confirm keeps the primary flow's rows,
+ * as before: its prompt writes the waitlist entry, and a Custom or Skip override replaces the prompt,
+ * so switching its overrides on would confirm a customer who was never enrolled. Every other step
+ * found in another flow also keeps the primary flow's rows, as before.
  */
-export function nextStepOverrideFlowType(primaryFlowType: string, nextFlowType: string): string {
-  return nextFlowType === 'waitlist' ? nextFlowType : primaryFlowType;
+const WAITLIST_OVERRIDE_STEPS = new Set(['waitlist_join', 'waitlist_collect_name']);
+export function nextStepOverrideFlowType(primaryFlowType: string, nextFlowType: string, nextStepId: string): string {
+  return nextFlowType === 'waitlist' && WAITLIST_OVERRIDE_STEPS.has(nextStepId) ? nextFlowType : primaryFlowType;
 }
 
 export class FlowExecutor {
@@ -1268,7 +1271,7 @@ export class FlowExecutor {
     let nextOverride: StepOverride | undefined;
     if (ctx.business && !ctx.orderCancellationTurn) {
       try {
-        const overrides = await loadOverrides(this.supabase, ctx.business.id, nextStepOverrideFlowType(primaryFlowType, nextFlowType));
+        const overrides = await loadOverrides(this.supabase, ctx.business.id, nextStepOverrideFlowType(primaryFlowType, nextFlowType, nextStepId));
         nextOverride = overrides.get(nextStepId);
       } catch (err) { logger.warn('[EXECUTOR] loadOverrides failed:', err); }
     }

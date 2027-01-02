@@ -39,14 +39,21 @@ vi.mock('@/lib/supabase/service', () => ({
   }),
 }));
 
+// The waitlist capability check itself is covered elsewhere; here it only has to allow the entry.
+vi.mock('../shared/capability-guard', () => ({
+  requireCurrentCapability: vi.fn().mockResolvedValue({ allowed: true }),
+}));
+
 // Track what messages are sent and what steps are visited
 let sentMessages: PromptMessage[] = [];
 let visitedSteps: string[] = [];
+/** Rows written to waitlist_entries: the customer's enrollment. */
+let waitlistInserts: Record<string, unknown>[] = [];
 
 type PromptMessage = { type: string; text?: string; body?: string; [key: string]: unknown };
 
 // Build mock supabase for FlowExecutor (needs CAS, overrides, etc.)
-type OverrideRow = { business_id: string; flow_type: string; step_id: string; action: string };
+type OverrideRow = { business_id: string; flow_type: string; step_id: string; action: string; custom_prompt?: string };
 function buildExecutorSupabase(overrideRows: OverrideRow[] = []) {
   const chain = (): Record<string, any> => {
     const c: Record<string, any> = {};
@@ -83,9 +90,13 @@ function buildExecutorSupabase(overrideRows: OverrideRow[] = []) {
         c.eq = vi.fn((col: string, val: unknown) => { filters.push([col, val]); return c; });
         c.then = (ok: (v: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve({
           data: overrideRows.filter(r => filters.every(([col, v]) => (r as Record<string, unknown>)[col] === v))
-            .map(r => ({ step_id: r.step_id, action: r.action, custom_prompt: null, custom_options: null, branch_conditions: null })),
+            .map(r => ({ step_id: r.step_id, action: r.action, custom_prompt: r.custom_prompt ?? null, custom_options: null, branch_conditions: null })),
           error: null,
         }).then(ok, bad);
+      }
+      if (table === 'waitlist_entries') {
+        c.insert = vi.fn((row: Record<string, unknown>) => { waitlistInserts.push(row); return c; });
+        c.single = vi.fn().mockResolvedValue({ data: { id: `wl-${waitlistInserts.length}` }, error: null });
       }
       if (table === 'profiles') {
         c.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -127,6 +138,7 @@ function buildSender() {
 beforeEach(() => {
   sentMessages = [];
   visitedSteps = [];
+  waitlistInserts = [];
 });
 
 // loadOverrides caches per business + flow type for 5 minutes, so each test uses its own business.
@@ -200,17 +212,47 @@ describe('waitlist_join overrides saved by the flow editor (flow_type "waitlist"
 });
 
 describe('moving into a step of another flow: only the waitlist reads its own overrides', () => {
-  it('waitlist steps read the "waitlist" rows', () => {
-    expect(nextStepOverrideFlowType('scheduling', 'waitlist')).toBe('waitlist');
+  it('the waitlist join and name steps read the "waitlist" rows', () => {
+    expect(nextStepOverrideFlowType('scheduling', 'waitlist', 'waitlist_join')).toBe('waitlist');
+    expect(nextStepOverrideFlowType('scheduling', 'waitlist', 'waitlist_collect_name')).toBe('waitlist');
+  });
+
+  it('waitlist_confirm keeps the primary flow\'s rows, as on main (its prompt writes the entry)', () => {
+    expect(nextStepOverrideFlowType('scheduling', 'waitlist', 'waitlist_confirm')).toBe('scheduling');
   });
 
   // Only the waitlist steps are switched on; the other flows' saved rows stay inactive here.
   it.each(['crowdfunding', 'invoice', 'loyalty', 'feedback', 'chat'])('%s steps keep the primary flow\'s rows, as before', (flow) => {
-    expect(nextStepOverrideFlowType('payment', flow)).toBe('payment');
-    expect(nextStepOverrideFlowType('scheduling', flow)).toBe('scheduling');
+    expect(nextStepOverrideFlowType('payment', flow, 'any_step')).toBe('payment');
+    expect(nextStepOverrideFlowType('scheduling', flow, 'any_step')).toBe('scheduling');
   });
 
   it('a step in the primary flow is unchanged', () => {
-    expect(nextStepOverrideFlowType('scheduling', 'scheduling')).toBe('scheduling');
+    expect(nextStepOverrideFlowType('scheduling', 'scheduling', 'select_date')).toBe('scheduling');
+  });
+});
+
+describe('waitlist_confirm overrides do not skip the enrollment', () => {
+  /** The customer sends their name at waitlist_collect_name; waitlist_confirm is where the entry is written. */
+  async function sendName(override: { action: string; custom_prompt?: string }) {
+    const biz = freshBusiness();
+    const rows = [{ business_id: biz.id, flow_type: 'waitlist', step_id: 'waitlist_confirm', ...override }];
+    const s = classFullSession(biz.id);
+    s.current_step = 'waitlist_collect_name';
+    s.session_data.waitlist_action = 'join';
+    const executor = new FlowExecutor(buildExecutorSupabase(rows) as any, buildSender() as any, {} as any, {} as any);
+    await executor.execute('+2341234567890', 'Ada Lovelace', s as any, biz as any);
+    return biz;
+  }
+
+  it.each([
+    ['Custom', { action: 'custom', custom_prompt: 'Thanks, we will be in touch!' }],
+    ['Skip', { action: 'skip' }],
+  ] as const)('a saved %s override on waitlist_confirm: the customer is still put on the waitlist', async (_name, override) => {
+    const biz = await sendName(override);
+    expect(waitlistInserts).toEqual([expect.objectContaining({
+      business_id: biz.id, customer_phone: '+2341234567890', customer_name: 'Ada Lovelace', status: 'waiting',
+    })]);
+    expect(bodies().some(b => b.includes("You're on the waitlist, Ada Lovelace"))).toBe(true);
   });
 });
