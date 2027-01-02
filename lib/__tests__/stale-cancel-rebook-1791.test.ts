@@ -42,7 +42,8 @@ const COMMITTED = {
 const IDENTITY = { _inbound_channel_id: 'channel-1791', first_name: 'Ada', last_name: 'Obi', capabilities: ['scheduling', 'class_booking', 'table_reservation'] };
 
 type Db = ReturnType<typeof mockDb>;
-function mockDb() {
+/** `confirmedByPayment`: the pending booking was already confirmed by payment, so the guarded cancel updates nothing. */
+function mockDb(confirmedByPayment = false) {
   const touched: string[] = [];
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
@@ -50,9 +51,9 @@ function mockDb() {
       chain[m] = vi.fn(() => chain);
     }
     chain.eq = vi.fn((_col: string, value: unknown) => { touched.push(String(value)); return chain; });
-    chain.single = vi.fn(async () => ({ data: table === 'bookings' ? COMMITTED : null, error: null }));
+    chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (confirmedByPayment ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' } : COMMITTED) : null, error: null }));
     chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
-    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
+    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: confirmedByPayment ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
     return chain;
   });
   const created = { id: 'bk-new', reference_code: 'NEW1', slot_available: true, booking_id: 'bk-new' };
@@ -66,9 +67,9 @@ function mockDb() {
   return { from, rpc, touched };
 }
 
-function ctxFor(sessionData: Record<string, unknown>, step = 'create_booking'): FlowContext & { supabase: Db } {
+function ctxFor(sessionData: Record<string, unknown>, step = 'create_booking', confirmedByPayment = false): FlowContext & { supabase: Db } {
   return {
-    supabase: mockDb() as never,
+    supabase: mockDb(confirmedByPayment) as never,
     sender: { sendText: vi.fn() } as never,
     standalone: { getBotTemplates: vi.fn(async () => ({})), checkTierLimits: vi.fn(async () => ({ allowed: true })), fillTemplate: vi.fn((t: string) => t) } as never,
     intelligence: { resetAbuse: vi.fn() } as never,
@@ -142,11 +143,22 @@ describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
     expect(d).toMatchObject({ _inbound_channel_id: 'channel-1791', first_name: 'Ada', last_name: 'Obi' });
   });
 
-  it('Cancel at create_booking still cancels the pending booking itself first', async () => {
-    const ctx = ctxFor(inProgress());
-    await cancelAt('create_booking', ctx);
-    expect(ctx.supabase.from).toHaveBeenCalledWith('bookings');
+  it.each(['create_booking', 'saved_card_prompt'] as const)('Cancel at %s cancels the pending booking itself before its reference is cleared', async stepId => {
+    const ctx = ctxFor(inProgress(), stepId);
+    await cancelAt(stepId, ctx);
+    const bookingsCalls = ctx.supabase.from.mock.results
+      .map((res, i) => ({ table: ctx.supabase.from.mock.calls[i][0], chain: res.value as Record<string, ReturnType<typeof vi.fn>> }))
+      .filter(c => c.table === 'bookings');
+    expect(bookingsCalls.some(c => c.chain.update.mock.calls.some(([v]) => (v as { status?: string }).status === 'cancelled'))).toBe(true);
     expect(ctx.supabase.touched).toContain('bk-old');
+    expect(ctx.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Booking cancelled') }));
+  });
+
+  it('Cancel at saved_card_prompt after payment already confirmed the booking: flow ends, booking kept (payment confirmation replies, as at create_booking)', async () => {
+    const ctx = ctxFor(inProgress(), 'saved_card_prompt', true);
+    expect(await cancelAt('saved_card_prompt', ctx)).toBeNull();
+    expect(ctx.session.session_data).toMatchObject({ booking_id: 'bk-old', reference_code: 'OLD1' });
+    expect(ctx.sender.sendText).not.toHaveBeenCalled();
   });
 
   describe.each(['create_booking', 'saved_card_prompt'] as const)('Cancel at %s, then rebook', cancelStep => {

@@ -4884,7 +4884,10 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         if (action === 'cancel' || action === 'cancel_booking' || action === 'go_back') {
-          return { valid: true, data: { _action: 'cancel' } };
+          // #1791: the same guarded cancel as Cancel at the payment step (create_booking), so the pending booking is
+          // cancelled before next() clears its reference, and a booking that payment already confirmed is left alone.
+          const createBooking = schedulingFlow.steps.find(s => s.id === 'create_booking')!;
+          return createBooking.validate('cancel_booking', ctx);
         }
 
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.select_option') };
@@ -4893,6 +4896,8 @@ export const schedulingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         // #1791: fresh session on Cancel (no cancelled booking, payment reference or cancel flag left to reuse)
         if (d._action === 'cancel') { const keep = repeatSessionData(d); for (const key of Object.keys(d)) if (!(key in keep)) delete d[key]; return 'select_capability'; }
+        // Cancel tapped after payment already confirmed the booking: payment confirmation owns the reply (as create_booking)
+        if (d._action === 'already_confirmed') return null;
         // Stay on step while awaiting saved-card PIN — do not fall through to create_booking
         if (d._awaiting_card_pin) return 'saved_card_prompt';
         if (d._saved_card_paid) {

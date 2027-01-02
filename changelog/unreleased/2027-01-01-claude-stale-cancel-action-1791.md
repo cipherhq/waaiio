@@ -4,12 +4,13 @@
 - Cancelling at the booking summary, at the booking step or at the saved-card prompt still returns the customer to the business menu. The session is now reset the way the menu button resets it (`repeatSessionData`: customer identity, channel, language and business context are kept). So it no longer keeps:
   - the cancel flag (`_action = 'cancel'`). A later class booking used to end at the session pick with only the footer, and a later service booking at the date pick with "No problem!";
   - the cancelled booking's `booking_id` / `reference_code` and its payment and transfer references. Without the flag, a later booking in the same chat would have reused the cancelled booking and set up payment against it (Reviewer B, B1). The next booking is now always a new booking row.
+- Cancel at the saved-card prompt now runs the same guarded cancel as Cancel at the payment step: the pending booking is cancelled ("❌ Booking cancelled.") before the session is reset, so it isn't left pending with nothing pointing to it. If payment already confirmed the booking, nothing is cancelled and payment confirmation replies (as at the payment step).
 - As a guard, picking a real class session also clears any leftover cancel flag. The "Exit" button on the session pick still ends the flow.
 
 **Files:**
-- `lib/bot/flows/scheduling.flow.ts`: `confirmation.next`, `create_booking.next`, `saved_card_prompt.next` and `select_class_session.validate`
+- `lib/bot/flows/scheduling.flow.ts`: `confirmation.next`, `create_booking.next`, `saved_card_prompt.validate` and `.next`, and `select_class_session.validate`
 - `lib/__tests__/stale-cancel-action-1791.test.ts` (new, 7 tests)
-- `lib/__tests__/stale-cancel-rebook-1791.test.ts` (new, 10 tests: Cancel at the booking step or saved-card prompt, then rebook a class, a service and a table with no offer; each creates a new booking, and no payment runs against the cancelled one)
+- `lib/__tests__/stale-cancel-rebook-1791.test.ts` (new, 12 tests: Cancel at the booking step or saved-card prompt cancels the pending booking; then rebook a class, a service and a table with no offer; each creates a new booking, and no payment runs against the cancelled one)
 
 **What it affects:** the scheduling / class / table-reservation bot flow after a Cancel. Cancel still cancels a pending booking and goes back to the menu, as before.
 
