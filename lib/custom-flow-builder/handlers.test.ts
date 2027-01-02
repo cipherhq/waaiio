@@ -155,3 +155,46 @@ describe('"Use what you already have" record picker (#1086)',()=>{
   });
 });
 
+
+describe('canvas editor_layout through the flow route (#1566 F11/S1)',()=>{
+  const plainFlow=(editor_layout?:Row)=>({name:'Hours',greeting:'Hi',fallback_message:'Sorry',entry_keyword:'HOURS',start_node:'a',
+    nodes:[{id:'a',type:'message',text:'We open at 9',next:null}],...(editor_layout?{editor_layout}:{})});
+  const layout={version:1,positions:{a:{x:42,y:230}}};
+  it('a save round-trips a valid layout unchanged, and a later save without canvas edits keeps it',async()=>{
+    let response=await flowAction(post('',{action:'create',definition:plainFlow(layout)}));
+    expect(response.status).toBe(201);
+    const saved=state.rows.custom_flows[0];
+    saved.version=1; // the real column default; the harness insert stores only the patch
+    expect(saved.definition.editor_layout).toEqual(layout);
+    // The list-view path (F11): the client posts the draft it was given, key included.
+    response=await flowAction(post('',{action:'save',id:saved.id,version:1,definition:{...saved.definition,nodes:[{id:'a',type:'message',text:'We open at 10',next:null}]}}));
+    expect(response.status).toBe(200);
+    expect(state.rows.custom_flows[0].definition.editor_layout).toEqual(layout);
+    expect(state.rows.custom_flows[0].definition.nodes[0].text).toBe('We open at 10');
+  });
+  it('publish copies the layout into published_definition unchanged and the engine fields stay identical',async()=>{
+    state.rows.custom_flows=[{id:flowId,business_id:businessId,version:1,definition:{...plainFlow(layout),id:flowId,tenant_id:businessId,status:'draft',tables:[],
+      nodes:[{id:'a',type:'message',text:'We open at 9',image:null,next:null}]}}];
+    const response=await flowAction(post('',{action:'publish',id:flowId,version:1}));
+    expect(response.status).toBe(200);
+    const row=state.rows.custom_flows[0];
+    expect(row.published_definition.editor_layout).toEqual(layout);
+    expect(row.published_definition.nodes).toEqual(row.definition.nodes);
+  });
+  it('prunes an orphan position silently and rejects a malformed layout with no write',async()=>{
+    let response=await flowAction(post('',{action:'create',definition:plainFlow({version:1,positions:{a:{x:1,y:2},gone:{x:9,y:9}}})}));
+    expect(response.status).toBe(201);
+    expect(state.rows.custom_flows[0].definition.editor_layout).toEqual({version:1,positions:{a:{x:1,y:2}}});
+    const writes=state.writes.length;
+    response=await flowAction(post('',{action:'create',definition:plainFlow({version:1,positions:{a:{x:Infinity,y:0}}})}));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('invalid_layout_metadata');
+    expect(state.writes).toHaveLength(writes);
+  });
+  it('still rejects an oversized body through boundedBody',async()=>{
+    const response=await flowAction(post('',{action:'create',definition:{...plainFlow(),greeting:'x'.repeat(300*1024)}}));
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toBe('body_too_large');
+    expect(state.writes).toEqual([]);
+  });
+});

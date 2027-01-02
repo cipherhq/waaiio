@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import type { CustomFlowNode } from '@/lib/bot/custom-flow/types';
 import { appendBlock, removeBlock, reorderFlow, selectStart, setMessageDestination, withOrderMetadata, type EditableFlow } from '@/lib/custom-flow-builder/order';
 import type { PreviewMessage } from '@/lib/custom-flow-builder/preview';
@@ -72,6 +73,16 @@ function askStep(id: string, answerType: Extract<CustomFlowNode, { type: 'ask' }
 /** Settings that are whole messages take the full row, so the example is never cut off. */
 const MESSAGE_SETTINGS = new Set(['greeting', 'fallback_message']);
 
+// Canvas view (#1566): loaded only when a merchant opens it, so React Flow
+// never enters another page's bundle — and not this page's first load either.
+const CanvasBuilder = dynamic(() => import('./CanvasBuilder').then(module => module.CanvasBuilder), {
+  ssr: false,
+  loading: () => <p className="text-sm text-gray-600 dark:text-gray-400">Loading canvas…</p>,
+});
+/** One deliberately global per-browser key; it stores only the view name, never flow data. */
+const VIEW_KEY = 'waaiio.customFlows.view';
+const viewToggleClass = (active: boolean) => `min-h-9 rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-150 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand dark:focus-visible:outline-brand-300 ${active ? 'bg-brand text-white' : 'text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700'}`;
+
 export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   const [rows, setRows] = useState<FlowRow[]>([]);
   const [row, setRow] = useState<FlowRow | null>(null);
@@ -83,7 +94,8 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   const [entryRows, setEntryRows] = useState<Record<string, EntryRow[]>>({});
   const [draftEntry, setDraftEntry] = useState<{ nodeId: string; data: Record<string, unknown> } | null>(null);
   const [liveQuery, setLiveQuery] = useState('');
-  const tableDirty = listEditorDirty || Object.values(entryDirty).some(Boolean);
+  const entriesDirty = Object.values(entryDirty).some(Boolean);
+  const tableDirty = listEditorDirty || entriesDirty;
   // 'gallery' only shows the picture cards; a choice opens the setup form.
   const [setup,setSetup] = useState<SetupChoice|'gallery'|null>(null);
   // #1641: Ace's plan for the setup form, and the flow Ace made (its note shows while it is open).
@@ -110,6 +122,14 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
   // A palette step is being dragged: the canvas lights up where it can land.
   const [paletteDragging, setPaletteDragging] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // List view stays the default (#1566 F1); the choice is a per-browser preference.
+  // With localStorage unavailable the state alone holds it for the session.
+  const [view, setView] = useState<'list' | 'canvas'>('list');
+  useEffect(() => { try { if (window.localStorage.getItem(VIEW_KEY) === 'canvas') setView('canvas'); } catch { /* list view */ } }, []);
+  function chooseView(next: 'list' | 'canvas') {
+    setView(next);
+    try { window.localStorage.setItem(VIEW_KEY, next); } catch { /* kept in memory for the session */ }
+  }
   const [lists, setLists] = useState<DataTable[]>([]);
   const [listsVersion, setListsVersion] = useState(0);
   const previewTranscript = useRef<HTMLDivElement>(null);
@@ -128,9 +148,21 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [messages]);
 
+  /**
+   * In canvas view the editor and the Edit buttons a merchant can see carry canvas ids;
+   * the small-screen list fallback keeps the flow-step ones. Focus the visible one.
+   */
+  function focusElement(id: string): HTMLElement | null {
+    const candidates = view !== 'canvas' ? [id]
+      : id.startsWith('flow-step-edit-') ? [`canvas-step-edit-${id.slice('flow-step-edit-'.length)}`, id]
+      : id.startsWith('flow-step-') ? [`canvas-editor-${id.slice('flow-step-'.length)}`, id]
+      : [id];
+    const found = candidates.map(candidate => document.getElementById(candidate)).filter((element): element is HTMLElement => !!element);
+    return found.find(element => element.getClientRects().length > 0) ?? found[0] ?? null;
+  }
   useEffect(() => {
     const target = focusNext.current;
-    const element = target && document.getElementById(target.id);
+    const element = target && focusElement(target.id);
     if (!target || !element) return;
     focusNext.current = null;
     if (!target.field) {
@@ -216,8 +248,9 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     setAnnouncement('Showing all flows');
   }
   function updateNode(next: CustomFlowNode) { if (draft) edit({ ...draft, nodes: draft.nodes.map(node => node.id === next.id ? next : node) }); }
-  /** Same new step as before; dropped on a "Show buttons" step it also gets a new button there. */
-  function add(type: NewStep, branchOf?: string) {
+  /** Same new step as before; dropped on a "Show buttons" step it also gets a new button there.
+   * Dropped on the canvas it also lands at the drop point (#1566 F4). */
+  function add(type: NewStep, branchOf?: string, position?: { x: number; y: number }) {
     // A pending request would replace the draft when it returns, so nothing is added meanwhile.
     if (!draft || busy) return;
     const id = crypto.randomUUID();
@@ -228,6 +261,8 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
       : { id, type: 'handoff', capability: type.slice('handoff:'.length) as Extract<CustomFlowNode, { type: 'handoff' }>['capability'] };
     let next = appendBlock(draft, node);
     if (branchOf) next = { ...next, nodes: next.nodes.map(item => item.id === branchOf && item.type === 'menu' && item.options.length < 10 ? { ...item, options: [...item.options, { label: '', next: id }] } : item) };
+    // A drop position the canvas could not work out (not finite) is left out: the server refuses it (#1566 S1).
+    if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) next = { ...next, editor_layout: { version: 1, positions: { ...(next.editor_layout?.positions ?? {}), [id]: { x: Math.round(position.x), y: Math.round(position.y) } } } };
     edit(next);
     setOpenSteps([id]);
     // On a phone the new step can be far below the palette: show it and start typing.
@@ -240,6 +275,25 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     order.splice(toIndex, 0, id);
     if (order.every((item, index) => item === draft.nodes[index].id)) return;
     edit(reorderFlow(draft, order));
+  }
+  /** A connection drawn on the canvas re-points the same field the editors change (#1566 F4). */
+  function connectStep(sourceId: string, handle: string, targetId: string) {
+    if (!draft || busy) return;
+    const source = draft.nodes.find(node => node.id === sourceId);
+    if (!source || !draft.nodes.some(node => node.id === targetId)) return;
+    if (source.type === 'message') { edit(setMessageDestination(draft, sourceId, targetId)); return; }
+    if (source.type === 'menu') {
+      const index = Number(handle.replace('option-', ''));
+      if (!Number.isInteger(index) || !source.options[index]) return;
+      updateNode({ ...source, options: source.options.map((option, i) => i === index ? { ...option, next: targetId } : option) });
+      return;
+    }
+    if (source.type === 'lookup' || source.type === 'ask') updateNode({ ...source, next: targetId });
+  }
+  /** A card was dragged on the canvas: positions are draft metadata, saved with Save (#1566 F5). */
+  function moveCards(positions: Record<string, { x: number; y: number }>) {
+    if (!draft || busy) return;
+    edit({ ...draft, editor_layout: { version: 1, positions } });
   }
   function removeStep(id: string) {
     if (!draft) return;
@@ -521,13 +575,23 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
           const first=flow.definition.nodes.find(node=>node.type==='lookup');if(first)focusNext.current={id:`add-entry-${first.id}`};}}/></div>}
       {editing && <>
         <fieldset disabled={busy} className="order-3 min-w-0 space-y-4 lg:order-none lg:col-start-2 lg:row-start-1">
-          <div>
-            {aceFlowId && row?.id === aceFlowId && <p role="status" className="mb-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-900/30 dark:text-brand-200">{ACE_FLOW_NOTE}</p>}
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Buttons and steps</h2>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{editable ? 'Each button leads to a step. Select Edit to change its words, and fill your lists right on their steps.' : 'Built from your sections. Select Edit to change any words, and fill your lists right on their steps.'}</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              {aceFlowId && row?.id === aceFlowId && <p role="status" className="mb-2 rounded-lg bg-brand-50 px-3 py-2 text-sm text-brand-800 dark:bg-brand-900/30 dark:text-brand-200">{ACE_FLOW_NOTE}</p>}
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Buttons and steps</h2>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{editable ? 'Each button leads to a step. Select Edit to change its words, and fill your lists right on their steps.' : 'Built from your sections. Select Edit to change any words, and fill your lists right on their steps.'}</p>
+            </div>
+            <div role="group" aria-label="Builder view" className="flex items-center gap-1 rounded-lg border border-gray-300 bg-white p-0.5 dark:border-gray-600 dark:bg-gray-800">
+              {/* An unsaved list entry lives in ListEntries' own state; switching views would unmount it and lose it. */}
+              <button type="button" aria-pressed={view === 'list'} disabled={entriesDirty} className={viewToggleClass(view === 'list')} onClick={() => chooseView('list')}>List view</button>
+              <button type="button" aria-pressed={view === 'canvas'} disabled={entriesDirty} className={viewToggleClass(view === 'canvas')} onClick={() => chooseView('canvas')}>Canvas view</button>
+            </div>
           </div>
-          <FlowMap draft={draft} editable={editable} textEditable busy={busy} openSteps={openSteps} onToggleStep={toggleStep} renderEditor={stepEditor} renderEntries={entriesFor} paletteDragging={paletteDragging}
-            onDropStep={(type, branchOf) => { setPaletteDragging(false); add(type, branchOf); }} onMoveStep={moveStep} />
+          {view === 'canvas'
+            ? <CanvasBuilder draft={draft} editable={editable} textEditable busy={busy} openSteps={openSteps} onToggleStep={toggleStep} renderEditor={stepEditor} renderEntries={entriesFor}
+              onDropStep={(type, position) => { setPaletteDragging(false); add(type, undefined, position); }} onConnectStep={connectStep} onLayoutChange={moveCards} paletteDragging={paletteDragging} />
+            : <FlowMap draft={draft} editable={editable} textEditable busy={busy} openSteps={openSteps} onToggleStep={toggleStep} renderEditor={stepEditor} renderEntries={entriesFor} paletteDragging={paletteDragging}
+              onDropStep={(type, branchOf) => { setPaletteDragging(false); add(type, branchOf); }} onMoveStep={moveStep} />}
         </fieldset>
         <section aria-labelledby="flow-data-heading" className={`${cardClass} order-5 min-w-0 space-y-6 lg:order-none lg:col-start-2 lg:row-start-3 xl:row-start-2`}>
           <div>
