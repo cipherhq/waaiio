@@ -294,12 +294,22 @@ export default function PaymentRequestPage() {
   }
 
   function getPaymentStatus(row: PaymentRequestRow): { label: string; color: string } {
+    // payments.status is the payment_status enum: pending, success, failed, refunded
+    // (#1717; labels per Owner decision recorded on PR #1794). A request can have
+    // several payment rows (a failed attempt, then a retry), so a successful payment
+    // wins, then a refund, then an attempt still pending, then a failure.
     const paymentStatuses = row.payments?.map(p => p.status) || [];
-    if (paymentStatuses.includes('completed') || paymentStatuses.includes('successful')) {
+    if (paymentStatuses.includes('success')) {
       return { label: 'Paid', color: 'bg-green-100 text-green-700' };
+    }
+    if (paymentStatuses.includes('refunded')) {
+      return { label: 'Refunded', color: 'bg-gray-100 text-gray-600' };
     }
     if (paymentStatuses.includes('pending')) {
       return { label: 'Pending', color: 'bg-amber-100 text-amber-700' };
+    }
+    if (paymentStatuses.includes('failed')) {
+      return { label: 'Failed', color: 'bg-red-100 text-red-700' };
     }
     // Check if older than 24 hours with no payment
     const age = Date.now() - new Date(row.created_at).getTime();

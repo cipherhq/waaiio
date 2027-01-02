@@ -7,7 +7,7 @@
  * database client and dashboard context are stubbed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 
 const m = vi.hoisted(() => ({
   selects: [] as string[],
@@ -100,6 +100,25 @@ describe('Payment Requests history (#1717)', () => {
     await act(async () => { await new Promise(r => setTimeout(r, 80)); });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Ada')).toBeTruthy();
+  });
+
+  it.each([
+    ['success', 'Paid'],
+    ['failed', 'Failed'],
+    ['refunded', 'Refunded'],
+    ['pending', 'Pending'],
+  ])('a %s payment shows "%s" (payment_status enum)', async (status, label) => {
+    m.rows = [{ ...(m.rows[0] as object), created_at: new Date().toISOString(), payments: [{ status, gateway: 'paystack' }] }];
+    render(<PaymentRequestPage />);
+    const row = (await screen.findByText('Ada')).closest('tr') as HTMLElement;
+    expect(within(row).getByText(label)).toBeTruthy();
+  });
+
+  it('a failed attempt followed by a successful retry shows "Paid"', async () => {
+    m.rows = [{ ...(m.rows[0] as object), created_at: new Date().toISOString(), payments: [{ status: 'failed', gateway: 'paystack' }, { status: 'success', gateway: 'paystack' }] }];
+    render(<PaymentRequestPage />);
+    const row = (await screen.findByText('Ada')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Paid')).toBeTruthy();
   });
 
   it('no requests yet still shows the empty state', async () => {
