@@ -2663,8 +2663,11 @@ export class BotService {
       // navigation, never a business search for its own label. Go back to the business
       // the button names when it is one of this customer's businesses; otherwise offer
       // the businesses they used before (the "home" picker).
-      if (!businessId && isNextStepsNavigation(text)) {
-        return this.resumeStaleNextSteps(text, from, messageType, destinationPhone, viewOptionsTap?.businessId,
+      // #1822: a typed restart word ("restart", "start over", …) is the footer's "menu (restart)":
+      // it does what "menu" does here, never a search for its own words.
+      const typedRestart = recognizeNavigationCommand(text) === 'restart';
+      if (!businessId && (isNextStepsNavigation(text) || typedRestart)) {
+        return this.resumeStaleNextSteps(typedRestart ? 'menu' : text, from, messageType, destinationPhone, viewOptionsTap?.businessId,
           (await getProfile())?.id || null, null, sharedConversation, viewOptionsTap?.historyKind);
       }
 

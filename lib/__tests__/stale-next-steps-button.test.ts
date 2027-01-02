@@ -306,6 +306,24 @@ describe('Next-steps button tapped after the chat expired', () => {
     },
   );
 
+  // #1822 (staging retest 2027-01-01): the footer says "menu (restart)", so a typed restart word
+  // after the chat ended must do what "menu" does, not search the directory for "restart".
+  it.each(['restart', 'Restart', 'start over', 'abeg start again'])(
+    '3a. typed "%s" with no chat open goes to the past-business picker, like "menu" (#1822)',
+    async (typed) => {
+      const supabase = createSupabase();
+      const { bot, cloud } = makeBot(supabase);
+
+      await bot.handleMessage(PHONE, typed, 'text');
+
+      neverSearched(cloud);
+      const sent = sentBodies(cloud);
+      expect(sent).toHaveLength(1);
+      expect(sent[0].body).toContain("You've used these businesses before");
+      expect(sent[0].ids).toEqual([`dir_biz_${TESTBIZ_ID}`, `dir_biz_${BALASHOP.id}`, 'dir_find']);
+    },
+  );
+
   it('3b. a new customer with an old "menu" button gets the directory welcome, not a search', async () => {
     mockReturningBusinesses = [];
     const supabase = createSupabase();
