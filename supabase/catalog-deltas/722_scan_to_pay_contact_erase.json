@@ -18,7 +18,7 @@
      }
     ],
     "arguments": "p_business_id uuid, p_phone text",
-    "body_sha256": "41b91d3ede0680fe61d9a28af038b350f0019b27a186f8f2ddf40b85628e16ef",
+    "body_sha256": "135abbdecca6570701b91ae4e2afc328bcf8748047b176be3ebce461abb981e7",
     "config": [
      "search_path=\"\""
     ],
@@ -32,13 +32,13 @@
     "strict": false,
     "volatility": "v"
    },
-   "after_sha256": "584e8e5ab7ac06a2a89bad802dfc144e06ee46022df4986584d7de4a7478c18a",
+   "after_sha256": "3254602ec552a7d308de612c6af5640d1df667ea3179ab3d34a021a8f70c6d9d",
    "identity": "function:public.svc_erase_scan_to_pay_contacts(p_business_id uuid, p_phone text)",
    "operation": "add"
   }
  ],
  "migration": "722_scan_to_pay_contact_erase.sql",
- "migration_sha256": "279593ffa0a01d6c27aa2fb2eb5d3d8dc75b5f4f024c435c9a6c34dde9ef7389",
+ "migration_sha256": "5f9eb65217efa54f8fef77d7bd994c014c60c193e98d166ea912212fa2c73010",
  "postgres_major": 17,
  "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
  "schema_version": 1
