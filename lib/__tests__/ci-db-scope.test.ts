@@ -39,7 +39,7 @@ const MINI_CI = 'run: npx vitest run lib/__tests__/thing.test.ts\n';
 
 describe('which changes skip the database jobs on a pull request', () => {
   it.each([
-    'app/dashboard/reservations/page.tsx',
+    'app/dashboard/settings/page.tsx',
     'app/page.tsx',
     'components/ReturnToShop.tsx',
     'README.md',
@@ -71,6 +71,39 @@ describe('which changes skip the database jobs on a pull request', () => {
     expect(pr([file])).toMatchObject({ runDb: true });
   });
 
+  // Files tests and CI tools open by path, not import (#1807 reviews A 8300554570 and B 8300596189).
+  it.each([
+    ['a SQL fixture beside a test', 'lib/tax/__tests__/precision-fixture.sql'],
+    ['a SQL file in the test fixtures folder', 'lib/__tests__/fixtures/staging-promote-channel-candidate.sql'],
+    ['a SQL file anywhere', 'docs/sql/example.sql'],
+    ['the release-gate bootstrap', 'lib/release-gate/ci-bootstrap.sql'],
+    ['release-gate code', 'lib/release-gate/gate.ts'],
+    ['a pending migration', 'docs/migrations/pending/464_atomic_customer_subscription_failure.sql'],
+    ['a JSON fixture', 'lib/__tests__/fixtures/late-payment-world/world.json'],
+    ['a fixture in any test fixtures folder', 'lib/bot/__tests__/fixtures/session.ts'],
+    ['a JSON baseline beside a database test', 'lib/tax/__tests__/finance-bank-order-baseline.json'],
+  ])('%s runs them', (_label, file) => {
+    expect(pr([file])).toMatchObject({ runDb: true });
+  });
+
+  it.each([
+    ['atomic-reschedule-db reads scheduling.flow.ts', 'lib/bot/flows/scheduling.flow.ts'],
+    ['p1-appointment-closure (migration shard B) reads the reservations page', 'app/dashboard/reservations/page.tsx'],
+  ])('a source file a database job\'s test reads by path runs them (%s)', (_label, file) => {
+    expect(pr([file])).toMatchObject({ runDb: true });
+  });
+
+  it('a file named by path in a CI test, and imported by nothing, runs them; an unnamed one skips', () => {
+    const fs = memoryFs({
+      'lib/__tests__/thing.test.ts': "const src = readFileSync(join(ROOT, 'lib/widgets/read-by-path.ts'), 'utf8');\n",
+      'lib/widgets/read-by-path.ts': 'export const x = 1;\n',
+      'lib/widgets/other.ts': 'export const y = 1;\n',
+      'lib/__tests__/x-db.test.ts': '\n',
+    });
+    expect(pr(['lib/widgets/read-by-path.ts'], fs, MINI_CI)).toMatchObject({ runDb: true, reason: expect.stringContaining('named by path') });
+    expect(pr(['lib/widgets/other.ts'], fs, MINI_CI)).toMatchObject({ runDb: false });
+  });
+
   it('code a database suite imports runs them (the own-number suite runs bot.service.ts)', () => {
     expect(pr(['lib/bot/bot.service.ts'])).toEqual({ runDb: true, reason: 'imported by a CI test: lib/bot/bot.service.ts' });
   });
@@ -80,8 +113,8 @@ describe('which changes skip the database jobs on a pull request', () => {
   });
 
   it('a file ci.yml names runs them even when nothing imports it', () => {
-    const fs = memoryFs({ 'lib/__tests__/thing.test.ts': '', 'docs/seed.sql': '' });
-    expect(pr(['docs/seed.sql'], fs, `${MINI_CI}run: psql -f docs/seed.sql\n`)).toMatchObject({ runDb: true, reason: 'named in ci.yml or a CI script: docs/seed.sql' });
+    const fs = memoryFs({ 'lib/__tests__/thing.test.ts': '', 'docs/seed.md': '' });
+    expect(pr(['docs/seed.md'], fs, `${MINI_CI}run: cat docs/seed.md\n`)).toMatchObject({ runDb: true, reason: 'named in ci.yml or a CI script: docs/seed.md' });
   });
 
   it('code imported only by a database test that a job finds with a glob runs them', () => {

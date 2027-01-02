@@ -25,6 +25,13 @@ import { fileURLToPath } from 'node:url';
 export const ALWAYS_RUN = [
   /^supabase\//,
   /^docs\/ops\//,
+  // Data that tests and CI tools open by path rather than import (#1807 reviews A and B): no import
+  // edge leads to these, so the closure alone would miss them.
+  /\.sql$/,
+  /^docs\/migrations\//,
+  /^lib\/release-gate\//,
+  /(^|\/)__tests__\/(.*\/)?fixtures\//,
+  /(^|\/)__tests__\/.*\.(json|sql|txt|csv|ya?ml|snap|md|html|xml)$/,
   /-db\.test\.[cm]?[jt]sx?$/,
   /\.pg\.test\.[cm]?[jt]sx?$/,
   /^scripts\//,
@@ -138,6 +145,18 @@ export function importClosure(seeds, fs) {
   return { files: seen };
 }
 
+/** Every repository-style path (a/b.ext) written in the closure's code files, or null if one cannot be read. */
+export function literalPaths(files, fs) {
+  const out = new Set();
+  for (const file of files) {
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue;
+    let text;
+    try { text = fs.read(file); } catch { return null; }
+    for (const p of namedInCi(text)) out.add(p);
+  }
+  return out;
+}
+
 /**
  * The decision. `changedFiles` is null when the diff could not be read.
  * Returns { runDb: boolean, reason: string }.
@@ -170,6 +189,13 @@ export function decide({ event, changedFiles, ciText, fs }) {
   if (!closure.files) return { runDb: true, reason: closure.unresolved };
   const reached = changed.find((p) => closure.files.has(p));
   if (reached) return { runDb: true, reason: `imported by a CI test: ${reached}` };
+
+  // A CI test or the code it loads may also read a repository file by path (readFileSync of
+  // 'lib/bot/flows/scheduling.flow.ts'), which is not an import. Any repository path it names counts.
+  const literal = literalPaths(closure.files, fs);
+  if (!literal) return { runDb: true, reason: 'a CI test could not be read for file paths' };
+  const read = changed.find((p) => literal.has(p));
+  if (read) return { runDb: true, reason: `named by path in a CI test: ${read}` };
 
   return { runDb: false, reason: `no database-relevant change in ${changed.length} file(s)` };
 }
