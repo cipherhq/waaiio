@@ -12,7 +12,7 @@
  *   Owner decision 2027-01-02: Create Campaign and Send are hidden until real sending is built.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 type Row = Record<string, unknown>;
 const SCHEMA: Record<string, string[]> = {
@@ -25,7 +25,7 @@ const SCHEMA: Record<string, string[]> = {
   growth_campaign_recipients: ['id', 'campaign_id', 'contact_id', 'phone', 'channel', 'status', 'credits_used', 'sent_at', 'delivered_at', 'clicked_at', 'converted_at', 'error_message', 'created_at'],
 };
 
-const m = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, failTable: null as string | null, failOnce: false }));
+const m = vi.hoisted(() => ({ tables: {} as Record<string, Record<string, unknown>[]>, failTable: null as string | null, failOnce: false, reads: [] as string[] }));
 
 function query(table: string) {
   const cols = SCHEMA[table];
@@ -73,7 +73,7 @@ vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
 vi.mock('@/hooks/useOwnNumberInUse', () => ({ useOwnNumberInUse: () => false, useOwnNumberInUseState: () => false }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
 vi.mock('next/link', () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
-vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from: (t: string) => query(t) }) }));
+vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ from: (t: string) => { m.reads.push(t); return query(t); } }) }));
 
 import GrowthContactsPage from '@/app/dashboard/growth/contacts/page';
 import GrowthCampaignsPage from '@/app/dashboard/growth/campaigns/page';
@@ -85,7 +85,7 @@ const consent = (id: string, phone: string, status: string, expires_at: string |
   ({ id, business_id: B, phone, channel: 'whatsapp', purpose: 'marketing', status, expires_at, created_at });
 
 beforeEach(() => {
-  m.failTable = null; m.failOnce = false;
+  m.failTable = null; m.failOnce = false; m.reads = [];
   m.tables = {
     growth_contacts: [
       contact('c1', 'Ada', '2348000000001', '2026-12-08T00:00:00Z'), // granted → Has Consent
@@ -159,6 +159,18 @@ describe('#1776 Growth Contacts', () => {
     render(<GrowthContactsPage />);
     expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
     expect(screen.queryByText('No contacts found')).toBeNull();
+  });
+
+  it('typing a search reads contacts once when typing pauses, and does not re-read consents (Graphify P2)', async () => {
+    render(<GrowthContactsPage />);
+    await badges();
+    m.reads = [];
+    const box = screen.getByPlaceholderText('Search by name or phone...');
+    for (const v of ['A', 'Ad', 'Ada']) fireEvent.change(box, { target: { value: v } });
+    await waitFor(() => expect(m.reads).toContain('growth_contacts'), { timeout: 2000 });
+    await new Promise(r => setTimeout(r, 400));
+    expect(m.reads.filter(t => t === 'growth_contacts')).toHaveLength(1);
+    expect(m.reads.filter(t => t === 'customer_consents' || t === 'messaging_opt_outs')).toHaveLength(0);
   });
 
   it('Try again reloads after a failed read', async () => {

@@ -104,14 +104,23 @@ function GrowthCampaigns() {
           .select('id, campaign_id, sent_at, delivered_at, converted_at')
           .in('campaign_id', ids)
           .order('id', { ascending: true }));
+        // One pass over the recipients, counted per campaign.
+        const counts = new Map<string, { sent: number; delivered: number; converted: number }>();
+        for (const x of recipients) {
+          const c = counts.get(x.campaign_id) ?? { sent: 0, delivered: 0, converted: 0 };
+          if (x.sent_at) c.sent++;
+          if (x.delivered_at) c.delivered++;
+          if (x.converted_at) c.converted++;
+          counts.set(x.campaign_id, c);
+        }
         return rows.map(r => {
-          const mine = recipients.filter(x => x.campaign_id === r.id);
+          const c = counts.get(r.id);
           return {
             id: r.id, name: r.name, type: r.type, status: r.status, created_at: r.created_at,
             recipient_count: r.total_recipients ?? 0,
-            sent_count: mine.filter(x => x.sent_at).length,
-            delivered_count: mine.filter(x => x.delivered_at).length,
-            converted_count: mine.filter(x => x.converted_at).length,
+            sent_count: c?.sent ?? 0,
+            delivered_count: c?.delivered ?? 0,
+            converted_count: c?.converted ?? 0,
           } as Campaign;
         });
       })().then(rows => ({ rows }), () => null),

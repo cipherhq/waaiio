@@ -134,8 +134,8 @@ describe('dashboard Tickets client-side sorting', () => {
 describe('dashboard Growth Contacts server-side sorting', () => {
   beforeEach(() => {
     // #1776: the Contacts page also reads consents and opt-outs (none here).
-    state.fixtures.customer_consents = { data: [] };
-    state.fixtures.messaging_opt_outs = { data: [] };
+    state.fixtures.customer_consents = { data: [], count: 0 };
+    state.fixtures.messaging_opt_outs = { data: [], count: 0 };
     state.fixtures.growth_contacts = { count: 60, data: [{
       id: 'c1', first_name: 'Ada', last_name: 'Obi', phone: '+2348000000000', email: 'ada@example.test',
       tags: [], has_consent: true, opted_out: false, created_at: '2026-01-01T00:00:00Z',

@@ -9,7 +9,7 @@ import EmptyState from '@/components/dashboard/EmptyState';
 import { buildContactsSearchFilter } from '@/lib/utils/sanitize';
 import { SortableTh } from '@/components/dashboard/SortableTh';
 import { useSortState } from '@/lib/table-sort';
-import { contactConsentState, loadConsentIndex, readAllPages, type ContactConsentState } from '@/lib/growth/contact-consent-state';
+import { contactConsentState, loadConsentIndex, readAllPages, type ConsentIndex, type ContactConsentState } from '@/lib/growth/contact-consent-state';
 
 interface GrowthContact {
   id: string;
@@ -62,10 +62,19 @@ export default function GrowthContactsPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterType>('all');
   const [search, setSearch] = useState('');
+  // The query only changes once typing pauses, so each keystroke doesn't start a full read.
+  const [searchQuery, setSearchQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setSearchQuery(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
   const [page, setPage] = useState(0);
   const { sortKey, sortDirection, sortProps } = useSortState<ContactSortKey>({ onSortChange: () => setPage(0) });
   // Only the latest load may write state, so a slow load can't overwrite a newer one.
   const loadSeq = useRef(0);
+  // The consent index is read once per business and reused across search and sort changes.
+  // Try again reads it afresh.
+  const consentCache = useRef<{ businessId: string; index: ConsentIndex } | null>(null);
 
   // #1776: consent lives in customer_consents and messaging_opt_outs, keyed by phone, so the
   // consent filters can't run in the contacts query. Search and sort still run on the server;
@@ -88,15 +97,18 @@ export default function GrowthContactsPage() {
             query = query.order('created_at', { ascending: false });
           }
           query = query.order('id', { ascending: false });
-          if (search.trim()) {
-            const orFilter = buildContactsSearchFilter(search);
+          if (searchQuery) {
+            const orFilter = buildContactsSearchFilter(searchQuery);
             if (orFilter) query = query.or(orFilter);
           }
           return query;
         }),
-        loadConsentIndex(supabase, business.id),
+        consentCache.current?.businessId === business.id
+          ? Promise.resolve(consentCache.current.index)
+          : loadConsentIndex(supabase, business.id),
       ]);
       if (seq !== loadSeq.current) return;
+      consentCache.current = { businessId: business.id, index: consentIndex };
       const now = Date.now();
       setAllContacts(rows.map(r => ({ ...r, consent: contactConsentState(r.phone, consentIndex, now) })));
       setLoadError(null);
@@ -106,12 +118,17 @@ export default function GrowthContactsPage() {
       setLoadError('Failed to load');
     }
     setLoading(false);
-  }, [business.id, supabase, search, sortKey, sortDirection]);
+  }, [business.id, supabase, searchQuery, sortKey, sortDirection]);
 
   useEffect(() => {
     loadContacts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [business.id, search, sortKey, sortDirection]);
+  }, [business.id, searchQuery, sortKey, sortDirection]);
+
+  const retry = () => {
+    consentCache.current = null;
+    loadContacts();
+  };
 
   // Reset page when filter or search changes
   useEffect(() => {
@@ -192,7 +209,7 @@ export default function GrowthContactsPage() {
       )}
 
       {!loading && loadError && (
-        <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button type="button" onClick={loadContacts} className="underline">Try again</button></p>
+        <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button type="button" onClick={retry} className="underline">Try again</button></p>
       )}
 
       {/* Empty state */}
