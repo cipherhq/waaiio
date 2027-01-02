@@ -7,9 +7,11 @@ import { safeLogErrorContext } from '@/lib/errors';
 const waitlistJoinStep: FlowStepConfig = {
   id: 'waitlist_join',
 
-  // The booking flow's "no dates" offer already asked and the customer tapped Join (#1714 comment):
-  // don't ask the same question again. The marker is used once, so "back" or a later visit asks as
-  // before. Entering from the menu never sets it. A merchant "require" override still shows the ask.
+  // The booking flow's "no dates" or "class full" offer already asked and the customer tapped Join
+  // (#1714 comment, #1778): don't ask the same question again. The marker is used once, so "back" or
+  // a later visit asks as before. Entering from the menu never sets it. A merchant override on this
+  // step (saved under flow_type 'waitlist') bypasses this skipIf: "require" shows the ask and "skip"
+  // goes on to the name, so prompt() and next() also clear the marker.
   async skipIf(ctx: FlowContext) {
     const d = ctx.session.session_data;
     if (d._join_waitlist !== true) return false;
@@ -19,6 +21,7 @@ const waitlistJoinStep: FlowStepConfig = {
   },
 
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
+    delete ctx.session.session_data._join_waitlist;
     if (!ctx.business) return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'error.generic') }];
     return [{
       type: 'buttons',
@@ -42,6 +45,7 @@ const waitlistJoinStep: FlowStepConfig = {
   },
 
   async next(ctx: FlowContext) {
+    delete ctx.session.session_data._join_waitlist;
     if (ctx.session.session_data.waitlist_action === 'decline') return null;
     return 'waitlist_collect_name';
   },
@@ -49,6 +53,14 @@ const waitlistJoinStep: FlowStepConfig = {
 
 const waitlistCollectNameStep: FlowStepConfig = {
   id: 'waitlist_collect_name',
+
+  // Owner decision (2027-01-01, #1788): a merchant's "skip" on this step is honoured only when the
+  // customer's name is already known (from this chat or their profile). Otherwise the name question
+  // is asked as usual, so the confirmation and the waitlist entry always have a name.
+  async allowSkipOverride(ctx: FlowContext) {
+    if (typeof ctx.session.session_data.waitlist_name === 'string' && ctx.session.session_data.waitlist_name) return true;
+    return (await this.skipIf?.(ctx)) === true;
+  },
 
   async skipIf(ctx: FlowContext) {
     const phone = ctx.from.startsWith('+') ? ctx.from : `+${ctx.from}`;

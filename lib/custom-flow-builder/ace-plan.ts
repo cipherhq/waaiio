@@ -136,7 +136,8 @@ const toList = (section: Extract<AcePlanSection, { kind: 'list' }>, index: numbe
 export function acePlanToFlowPlan(plan: AceFlowPlan): FlowPlan {
   const lists = plan.sections.flatMap((s, i) => (s.kind === 'list' ? [toList(s, i)] : []));
   function build(base: EditableFlow): EditableFlow {
-    const { editor_order: _ignored, ...rest } = base;
+    // Editor metadata is regenerated after a rebuild, as in abilities.build (#1566 S7).
+    const { editor_order: _ignored, editor_layout: _ignoredLayout, ...rest } = base;
     const menuId = base.guided?.menu_id ?? 'main_menu';
     const nodes: CustomFlowNode[] = plan.sections.map((s, i): CustomFlowNode => {
       const n = i + 1;

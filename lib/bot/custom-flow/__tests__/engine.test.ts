@@ -369,6 +369,21 @@ describe('custom flow engine', () => {
     expect(sender.bindBusiness).toHaveBeenCalledWith(BUSINESS_A);
   });
 
+  it('executes a published definition carrying canvas editor metadata identically (#1566 B3/S6)', async () => {
+    // editor_layout is authoring-only: the engine must send byte-identical messages with or without it.
+    const decorated = { ...FESTIVAL_DEF, id: 'flow-canvas', entry_keyword: 'CANVAS',
+      editor_layout: { version: 1, positions: { main_menu: { x: 12, y: 340 } } } } as unknown as CustomFlowDefinition;
+    const { supabase: withLayout } = createFakeSupabase(seedFor([decorated]));
+    const other = createRecordingSender();
+    const decoratedEngine = new CustomFlowEngine({ supabase: withLayout, sender: other });
+    expect((await decoratedEngine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'CANVAS' })).handled).toBe(true);
+    await start();
+    expect(other.texts).toEqual(sender.texts);
+    expect(other.buttons).toHaveLength(1);
+    expect(other.buttons[0].body).toBe(sender.buttons[0].body);
+    expect(other.buttons[0].buttons.map(b => b.title)).toEqual(sender.buttons[0].buttons.map(b => b.title));
+  });
+
   it('follows a menu button postback to a message node and ends the flow', async () => {
     await start();
     const result = await engine.handleMessage({ businessId: BUSINESS_A, from: PHONE, text: 'cf:main_menu:0' });

@@ -6,7 +6,13 @@ export interface FlowOrderMetadata {
   chains: Array<{ members: string[]; exit: string | null; followsStart: boolean }>;
 }
 
-export type EditableFlow = CustomFlowDefinition & { editor_order?: FlowOrderMetadata };
+/** Canvas card positions (#1566). Authoring-only, like editor_order: the runtime never reads it. */
+export interface FlowLayoutMetadata {
+  version: 1;
+  positions: Record<string, { x: number; y: number }>;
+}
+
+export type EditableFlow = CustomFlowDefinition & { editor_order?: FlowOrderMetadata; editor_layout?: FlowLayoutMetadata };
 
 /** Infer once for legacy definitions; persist the result across save/reload. */
 export function withOrderMetadata(definition: EditableFlow): EditableFlow {

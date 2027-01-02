@@ -130,7 +130,9 @@ export function planFlow(template: SetupTemplate, chosen: Ability[]): FlowPlan {
 
   function build(base: EditableFlow): EditableFlow {
     if (unchanged && isStarter(template)) return applyStarter(base, template);
-    const { editor_order: _ignored, ...rest } = base;
+    // Editor metadata is regenerated after a template rebuild (#1566 S7): order
+    // is re-inferred and canvas positions come back from per-node defaults.
+    const { editor_order: _ignored, editor_layout: _ignoredLayout, ...rest } = base;
     let flow: EditableFlow = rest;
     const menuId = flow.guided?.menu_id ?? 'main_menu';
     if (template === 'festival_info') {
