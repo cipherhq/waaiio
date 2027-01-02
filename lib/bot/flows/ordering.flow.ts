@@ -3132,8 +3132,11 @@ export const orderingFlow: FlowDefinition = {
     // ── Submit Quote Request ──
     {
       id: 'submit_quote_request',
+      // #1819: once the request is saved, the what's-next menu follows at once. Not when it failed.
+      completesFlow: (ctx: FlowContext) => typeof ctx.session.session_data._quote_request_id === 'string',
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
         const d = ctx.session.session_data;
+        delete d._quote_request_id; // set only by this prompt's successful insert below
         const cart = (d.cart as CartItem[]) || [];
         const cc = (ctx.business?.country_code || 'NG') as CountryCode;
         const customerName = `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Customer';
@@ -3203,6 +3206,7 @@ export const orderingFlow: FlowDefinition = {
           logger.error('[ORDERING] Quote request creation failed:', error);
           return [{ type: 'text', text: '⚠️ Something went wrong on our end.\n👉 Send *Hi* to start over.' }];
         }
+        d._quote_request_id = quote.id;
 
         // Notify business owner
         if (ctx.business) {
