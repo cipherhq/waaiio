@@ -88,6 +88,7 @@ export const FIELD_TOOLTIPS: Record<string, string> = {
   'service.duration': 'How long the appointment takes. Used to calculate available time slots and prevent overlapping bookings.',
   'service.buffer': 'Cleanup or prep time between appointments. A 30-min service with 10-min buffer blocks 40 minutes total.',
   'service.deposit': 'Amount collected upfront when a customer books. Can be the full price or a partial deposit.',
+  'class.deposit': 'Amount each customer pays upfront for every spot they book. Set it to the class price to take full payment at booking.',
   'service.deposit_percentage': 'Percentage of the service price to collect as a deposit. For example, 50% of a $100 service = $50 deposit.',
   'service.max_capacity': 'How many customers can book the same time slot. Set to 1 for one-on-one services, higher for classes or group sessions.',
   'service.auto_approve': 'When on, bookings are confirmed instantly. When off, you must manually approve each booking from the calendar.',

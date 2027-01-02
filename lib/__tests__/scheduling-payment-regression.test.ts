@@ -367,6 +367,9 @@ describe('Complete paid appointment regression path', () => {
           chain.maybeSingle.mockResolvedValue({ data: bizData, error: null });
         } else if (table === 'saved_payment_methods') {
           chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+        } else if (table === 'services') {
+          // #1792: the deposit step reads the booked service's own row
+          chain.maybeSingle.mockResolvedValue({ data: { is_class: false, price_is_variable: false }, error: null });
         } else if (table === 'bot_sessions') {
           chain.then = (resolve: (v: any) => void) => resolve({ data: null, error: null });
         } else if (table === 'business_capabilities') {

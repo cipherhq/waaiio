@@ -630,7 +630,8 @@ export default function ServicesPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Deposit ({curr}) <Tooltip text={FIELD_TOOLTIPS['service.deposit']} />
+                    {/* #1792: a class deposit is charged per spot booked */}
+                    {form.is_class ? 'Deposit per spot' : 'Deposit'} ({curr}) <Tooltip text={FIELD_TOOLTIPS[form.is_class ? 'class.deposit' : 'service.deposit']} />
                   </label>
                   <input
                     type="number"
@@ -1213,7 +1214,7 @@ export default function ServicesPage() {
                         <span>{service.duration_minutes} min</span>
                       )}
                       {service.deposit_amount > 0 && (
-                        <span>Deposit: {formatCurrency(service.deposit_amount, country)}</span>
+                        <span>Deposit: {formatCurrency(service.deposit_amount, country)}{service.is_class ? ' per spot' : ''}</span>
                       )}
                       {service.available_days?.length > 0 && (
                         <span>{service.available_days.map(d => d.slice(0, 3)).join(', ')}</span>

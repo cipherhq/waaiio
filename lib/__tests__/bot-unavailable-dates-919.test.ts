@@ -47,7 +47,8 @@ function mockDb(opts: DbOpts = {}) {
       }));
     };
     chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (opts.committed?.() ?? null) : null, error: null }));
-    chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
+    // #1792: the deposit step reads the booked service's own row
+    chain.maybeSingle = vi.fn(async () => ({ data: table === 'services' ? { is_class: false, price_is_variable: false } : null, error: null }));
     chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
       const data = rows();
       return Promise.resolve({ data, error: null, count: data.length }).then(resolve, reject);

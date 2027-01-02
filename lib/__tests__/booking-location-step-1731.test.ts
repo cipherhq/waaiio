@@ -44,7 +44,8 @@ function mockDb(locations: Loc[], opts: { locationsReadFails?: boolean } = {}) {
       }
       return { data: null, error: null };
     });
-    chain.maybeSingle = vi.fn(async () => ({ data: table === 'business_locations' ? (rows()[0] ?? null) : null, error: null }));
+    // #1792: the deposit step reads the booked service's own row
+    chain.maybeSingle = vi.fn(async () => ({ data: table === 'business_locations' ? (rows()[0] ?? null) : table === 'services' ? { is_class: false, price_is_variable: false } : null, error: null }));
     chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
       if (failing(table)) return Promise.resolve({ data: null, error: { message: 'read failed' }, count: null }).then(resolve, reject);
       const data = rows();

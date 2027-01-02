@@ -653,7 +653,8 @@ describe('Scheduling F2 — create_booking wiring with RPC spy', () => {
       const c: Record<string, any> = {};
       for (const m of ['select','insert','update','delete','eq','neq','or','in','is','not','order','limit','gte','lte']) c[m] = vi.fn().mockReturnValue(c);
       c.single = vi.fn().mockResolvedValue({ data: null, error: null });
-      c.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+      // #1792: the deposit step reads the booked service's own row
+      c.maybeSingle = vi.fn().mockResolvedValue({ data: table === 'services' ? { is_class: false, price_is_variable: false } : null, error: null });
       return c;
     });
 
@@ -844,6 +845,8 @@ describe('MANAGE_EXISTING payment continuation — scheduling', () => {
         party_size: 1, date: '2026-09-01', time: '10:00:00', staff_id: null,
         class_session_id: null, total_amount: 50, deposit_amount: 50,
       } : null, error: null });
+      // #1792: the deposit step reads the booked service's own row
+      c.maybeSingle = vi.fn().mockResolvedValue({ data: table === 'services' ? { is_class: false, price_is_variable: false } : null, error: null });
       return c;
     });
 

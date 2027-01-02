@@ -5816,6 +5816,20 @@ jobs:
           createdb --template=waaiio_release_oracle m724_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m724.json
           node -e "const r=require('./m724.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 12/12');process.exit(1)}console.log('M724 review requests: 12 passed, 0 skipped')"
+      - name: "M726 class deposit per spot (full replay, PG17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/m726_test
+        run: |
+          set -euo pipefail
+          f=lib/__tests__/class-deposit-726-db.test.ts
+          test -f $f
+          createdb --template=waaiio_release_oracle m726_test
+          npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m726.json
+          node -e "const r=require('./m726.json');if(r.numTotalTests!==18||r.numPassedTests!==18||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 18/18');process.exit(1)}console.log('M726 class deposit per spot: 18 passed, 0 skipped')"
       - name: "Scan to Pay fee and settlement (full replay, PG17)"
         env:
           PGHOST: localhost

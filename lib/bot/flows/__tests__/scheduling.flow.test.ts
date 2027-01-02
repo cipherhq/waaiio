@@ -68,6 +68,13 @@ describe('Scheduling Flow', () => {
     // Helper to build a mock context with chainable supabase for create_booking
     function buildCtx(sessionDataOverrides: Record<string, unknown> = {}) {
       const supabase = createMockSupabase();
+      // #1792: the deposit step reads the booked service's own row
+      const defaultFrom = supabase.from;
+      supabase.from = vi.fn((table: string) => {
+        const chain = (defaultFrom as (t: string) => Record<string, unknown>)(table);
+        if (table === 'services') chain.maybeSingle = vi.fn().mockResolvedValue({ data: { is_class: false, price_is_variable: false }, error: null });
+        return chain;
+      }) as typeof supabase.from;
       return createMockContext({
         supabase: supabase as any,
         session: {

@@ -1,0 +1,78 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business uuid, p_service uuid, p_appointment uuid, p_party integer, p_addons jsonb, p_promo uuid, p_expected jsonb, p_require_tax_confirmation boolean DEFAULT true",
+    "body_sha256": "6574c38a2563f2195d8845dec19d19fdc27c69625b5565e1cd19a2b40f802963",
+    "config": [
+     "search_path=public, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "a74aa99e99c9bc220a96b80f6c9a6920f11dff0fc148baa9ab4aa58d2b1709cf",
+   "identity": "function:private.scheduling_604_quote(p_business uuid, p_service uuid, p_appointment uuid, p_party integer, p_addons jsonb, p_promo uuid, p_expected jsonb, p_require_tax_confirmation boolean)",
+   "operation": "modify"
+  },
+  {
+   "identity": "function:public.create_class_atomic(p_business_id uuid, p_name text, p_price integer, p_duration_minutes integer, p_max_capacity integer, p_weekday text, p_start_time time without time zone, p_staff_id uuid, p_location_id uuid, p_capacity_override integer, p_description text)",
+   "operation": "remove"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_business_id uuid, p_name text, p_price integer DEFAULT 0, p_duration_minutes integer DEFAULT 60, p_max_capacity integer DEFAULT 10, p_weekday text DEFAULT NULL::text, p_start_time time without time zone DEFAULT NULL::time without time zone, p_staff_id uuid DEFAULT NULL::uuid, p_location_id uuid DEFAULT NULL::uuid, p_capacity_override integer DEFAULT NULL::integer, p_description text DEFAULT NULL::text, p_deposit_amount integer DEFAULT 0",
+    "body_sha256": "02c9b21521b14e267b58188fe2297e4aa6561ef15961c613b2e71cf551731f5c",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "b62a9f2c34700a60c63bf3103179cfac23c997a260b62561e66e9fcaf3f39922",
+   "identity": "function:public.create_class_atomic(p_business_id uuid, p_name text, p_price integer, p_duration_minutes integer, p_max_capacity integer, p_weekday text, p_start_time time without time zone, p_staff_id uuid, p_location_id uuid, p_capacity_override integer, p_description text, p_deposit_amount integer)",
+   "operation": "add"
+  }
+ ],
+ "migration": "726_class_deposit_per_spot.sql",
+ "migration_sha256": "269d6fd36adcaf3af4ef1e73aaecd00d6c015e6bac7069d913c33878db56f237",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
