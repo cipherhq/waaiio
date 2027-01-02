@@ -71,10 +71,10 @@ vi.mock('@/lib/shop/web-checkout-lines', async (orig) => ({
 vi.mock('@/lib/bot/business-hours', () => ({ isWithinBusinessHours: vi.fn(() => m.withinHours) }));
 
 import { POST as order } from '@/app/api/table/[token]/order/route';
-import { GET as bill, SETTLED_BILL_WINDOW_MS } from '@/app/api/table/[token]/bill/route';
+import { GET as bill } from '@/app/api/table/[token]/bill/route';
 import { GET as listCodes, POST as issueCode } from '@/app/api/table-codes/route';
 import { POST as accept } from '@/app/api/orders/[id]/table-accept/route';
-import { tableClosedNow, TABLE_CODE_GONE } from '@/lib/table-pay/server';
+import { tableClosedNow, TABLE_CODE_GONE, SETTLED_BILL_WINDOW_MS } from '@/lib/table-pay/server';
 
 const PRODUCT = '11111111-1111-4111-8111-111111111111';
 const TOKEN_ID = '22222222-2222-4222-8222-222222222222';

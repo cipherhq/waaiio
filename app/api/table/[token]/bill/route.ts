@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
-import { isTableToken, resolveTableCode, TABLE_CODE_GONE, tablePayEnabled } from '@/lib/table-pay/server';
+import { isTableToken, resolveTableCode, TABLE_CODE_GONE, tablePayEnabled, SETTLED_BILL_WINDOW_MS } from '@/lib/table-pay/server';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -13,9 +13,6 @@ type OrderRow = {
   id: string; reference_code: string; table_orderer_first_name: string | null; total_amount: number | string;
   status: string; created_at: string; order_items: Item[] | null;
 };
-
-/** How long after settling a bill `?bill=<id>` can still show it (the "just settled" screen). */
-export const SETTLED_BILL_WINDOW_MS = 15 * 60_000;
 
 const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
 

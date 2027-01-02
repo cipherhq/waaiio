@@ -13,6 +13,9 @@ import { isWithinBusinessHours, type BusinessHours } from '@/lib/bot/business-ho
  */
 export const tablePayEnabled = () => process.env.WAAIIO_PAY_TABLES_ENABLED === 'true';
 
+/** How long after a table bill is settled the bill route's `?bill=<id>` still shows it ("just settled"). */
+export const SETTLED_BILL_WINDOW_MS = 15 * 60_000;
+
 /** What a guest sees for a replaced code or a switched-off table (F10, F11). */
 export const TABLE_CODE_GONE = 'This table code is no longer in use. Please ask staff for help.';
 
