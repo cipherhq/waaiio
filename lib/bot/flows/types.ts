@@ -191,6 +191,13 @@ export interface FlowStepConfig {
    * decides whether it applies or loads its data must not set this.
    */
   reshowAfterBack?: (ctx: FlowContext) => boolean;
+
+  /**
+   * Opt-in: whether a merchant's saved "skip" override may skip this step now. A step that
+   * collects something a later step needs can refuse the skip until it already has it;
+   * the step is then shown as usual. Without this, a "skip" override always skips.
+   */
+  allowSkipOverride?: (ctx: FlowContext) => Promise<boolean>;
 }
 
 // ── Flow definition ──

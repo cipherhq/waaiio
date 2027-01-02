@@ -1280,7 +1280,9 @@ export class FlowExecutor {
     // An opted-in step "back" went past is shown again, not skipped on its saved answer.
     const shownAgain = nextOverride?.action !== 'skip' && nextStep.reshowAfterBack?.(ctx) === true
       && this.takeBackPassedStep(session, nextStepId);
-    const shouldSkipNext = nextOverride?.action === 'skip'
+    const skipOverride = nextOverride?.action === 'skip'
+      && (!nextStep.allowSkipOverride || await nextStep.allowSkipOverride(ctx));
+    const shouldSkipNext = skipOverride
       || (!shownAgain && nextOverride?.action !== 'require' && nextStep.skipIf && await nextStep.skipIf(ctx));
 
     if (shouldSkipNext) {

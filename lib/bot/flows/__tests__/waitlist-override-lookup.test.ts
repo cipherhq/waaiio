@@ -54,7 +54,7 @@ type PromptMessage = { type: string; text?: string; body?: string; [key: string]
 
 // Build mock supabase for FlowExecutor (needs CAS, overrides, etc.)
 type OverrideRow = { business_id: string; flow_type: string; step_id: string; action: string; custom_prompt?: string };
-function buildExecutorSupabase(overrideRows: OverrideRow[] = []) {
+function buildExecutorSupabase(overrideRows: OverrideRow[] = [], profile: { first_name: string; last_name?: string } | null = null) {
   const chain = (): Record<string, any> => {
     const c: Record<string, any> = {};
     c.select = vi.fn().mockReturnValue(c);
@@ -99,7 +99,7 @@ function buildExecutorSupabase(overrideRows: OverrideRow[] = []) {
         c.single = vi.fn().mockResolvedValue({ data: { id: `wl-${waitlistInserts.length}` }, error: null });
       }
       if (table === 'profiles') {
-        c.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+        c.maybeSingle = vi.fn().mockResolvedValue({ data: profile, error: null });
       }
       return c;
     }),
@@ -164,10 +164,20 @@ function classFullSession(businessId: string) {
     } as Record<string, unknown> };
 }
 
-async function tapJoin(overrides: Array<{ flow_type: string; action: string }> = []) {
+/** The session as select_date leaves it after "no available dates" offered Join Waitlist. */
+function noDatesSession(businessId: string) {
+  return { id: 'sess-nodates', user_id: 'user-1', business_id: businessId, current_step: 'select_date', version: 1,
+    session_data: {
+      active_capability: 'scheduling', capabilities: ['scheduling', 'waitlist'], business_category: 'gym',
+      service_id: 'svc-cut', service_name: 'Haircut',
+    } as Record<string, unknown> };
+}
+
+type Ov = { flow_type: string; action: string; step_id?: string; custom_prompt?: string };
+async function tapJoin(overrides: Ov[] = [], from: 'class' | 'no_dates' = 'class') {
   const biz = freshBusiness();
   const rows = overrides.map(o => ({ business_id: biz.id, step_id: 'waitlist_join', ...o }));
-  const s = classFullSession(biz.id);
+  const s = from === 'class' ? classFullSession(biz.id) : noDatesSession(biz.id);
   const executor = new FlowExecutor(buildExecutorSupabase(rows) as any, buildSender() as any, {} as any, {} as any);
   await executor.execute('+2341234567890', 'wl_join', s as any, biz as any);
   return s;
@@ -254,5 +264,67 @@ describe('waitlist_confirm overrides do not skip the enrollment', () => {
       business_id: biz.id, customer_phone: '+2341234567890', customer_name: 'Ada Lovelace', status: 'waiting',
     })]);
     expect(bodies().some(b => b.includes("You're on the waitlist, Ada Lovelace"))).toBe(true);
+  });
+});
+
+describe('"no dates" (select_date) → Join Waitlist, through the real executor', () => {
+  it('asks the name question once, with no override', async () => {
+    const s = await tapJoin([], 'no_dates');
+    expect(bodies().filter(b => b.includes(nameAsk))).toHaveLength(1);
+    expect(s.current_step).toBe('waitlist_collect_name');
+    expect(s.session_data._join_waitlist).toBeUndefined();
+  });
+
+  it('a "waitlist" require override on waitlist_join applies here too', async () => {
+    const s = await tapJoin([{ flow_type: 'waitlist', action: 'require' }], 'no_dates');
+    expect(s.current_step).toBe('waitlist_join');
+    expect(bodies().some(b => b.includes(nameAsk))).toBe(false);
+    expect(s.session_data._join_waitlist).toBeUndefined();
+  });
+});
+
+describe('waitlist_collect_name overrides saved by the flow editor (flow_type "waitlist")', () => {
+  it('"custom" replaces the name question with the merchant\'s text', async () => {
+    const s = await tapJoin([{ flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'custom', custom_prompt: 'Your full name please' }]);
+    expect(bodies()).toContain('Your full name please');
+    expect(bodies().some(b => b.includes(nameAsk))).toBe(false);
+    expect(s.current_step).toBe('waitlist_collect_name');
+  });
+
+  it('a waitlist_collect_name row under the primary flow ("scheduling") is not the one that applies', async () => {
+    const s = await tapJoin([{ flow_type: 'scheduling', step_id: 'waitlist_collect_name', action: 'custom', custom_prompt: 'Your full name please' }]);
+    expect(bodies().filter(b => b.includes(nameAsk))).toHaveLength(1);
+    expect(s.current_step).toBe('waitlist_collect_name');
+  });
+
+  // Owner decision (2027-01-02): a Skip is honoured only when the name is already known.
+  it('"skip" with no known name: the name question is asked as usual, with no "undefined" and no entry yet', async () => {
+    const s = await tapJoin([{ flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'skip' }]);
+    expect(bodies().filter(b => b.includes(nameAsk))).toHaveLength(1);
+    expect(bodies().some(b => b.includes('undefined'))).toBe(false);
+    expect(s.current_step).toBe('waitlist_collect_name');
+    expect(waitlistInserts).toEqual([]);
+  });
+
+  it('"skip" with the name already known: the question is skipped and the customer is enrolled under that name', async () => {
+    const biz = freshBusiness();
+    const rows = [{ business_id: biz.id, flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'skip' }];
+    const s = classFullSession(biz.id);
+    s.session_data.waitlist_name = 'Ada Lovelace';
+    const executor = new FlowExecutor(buildExecutorSupabase(rows) as any, buildSender() as any, {} as any, {} as any);
+    await executor.execute('+2341234567890', 'wl_join', s as any, biz as any);
+    expect(bodies().some(b => b.includes(nameAsk))).toBe(false);
+    expect(waitlistInserts).toEqual([expect.objectContaining({ customer_name: 'Ada Lovelace', status: 'waiting' })]);
+    expect(bodies().some(b => b.includes("You're on the waitlist, Ada Lovelace"))).toBe(true);
+  });
+
+  it('"skip" with a saved profile name: the question is skipped and the customer is enrolled under the profile name', async () => {
+    const biz = freshBusiness();
+    const rows = [{ business_id: biz.id, flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'skip' }];
+    const s = classFullSession(biz.id);
+    const executor = new FlowExecutor(buildExecutorSupabase(rows, { first_name: 'Grace', last_name: 'Hopper' }) as any, buildSender() as any, {} as any, {} as any);
+    await executor.execute('+2341234567890', 'wl_join', s as any, biz as any);
+    expect(bodies().some(b => b.includes(nameAsk))).toBe(false);
+    expect(waitlistInserts).toEqual([expect.objectContaining({ customer_name: 'Grace Hopper', status: 'waiting' })]);
   });
 });
