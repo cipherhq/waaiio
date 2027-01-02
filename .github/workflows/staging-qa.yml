@@ -22,6 +22,11 @@ on:
         required: true
         default: true
         type: boolean
+      run_admin_tests:
+        description: 'Run read-only admin panel tests against https://admin-staging.waaiio.com (#1699; requires the staging QA admin secrets)'
+        required: true
+        default: false
+        type: boolean
 
 # Token permissions: the same read-only access the repository default already gives
 # (contents and packages read). Written out so it can't widen by accident.
@@ -182,6 +187,18 @@ jobs:
           }
           JS
 
+      # #1699: admin panel tests. The QA admin's secrets are passed only to the two steps that
+      # need them, never to the job. Missing secrets fail the run; they never skip it.
+      - name: Guard — verify staging QA admin secrets (if admin tests requested)
+        if: inputs.run_admin_tests
+        env:
+          E2E_STAGING_ADMIN_EMAIL: ${{ secrets.E2E_STAGING_ADMIN_EMAIL }}
+          E2E_STAGING_ADMIN_PASSWORD: ${{ secrets.E2E_STAGING_ADMIN_PASSWORD }}
+          E2E_STAGING_ADMIN_TOTP_SECRET: ${{ secrets.E2E_STAGING_ADMIN_TOTP_SECRET }}
+        run: |
+          # tsx (a pinned devDependency) resolves the guard's extensionless import of staging-guard.
+          npx tsx --eval "import { assertAdminStagingTarget, readAdminStagingCredentials } from './e2e/fixtures/admin-staging-guard'; assertAdminStagingTarget('https://admin-staging.waaiio.com'); readAdminStagingCredentials(); console.log('Staging QA admin secrets available (values not printed)');"
+
       # ── Test execution ──
 
       - name: Record evidence metadata
@@ -196,6 +213,7 @@ jobs:
           echo "| Supabase Ref | \`tqjvrzopvtczxfxiwmnz\` (staging) |" >> $GITHUB_STEP_SUMMARY
           echo "| Timestamp | \`$(date -u +%Y-%m-%dT%H:%M:%SZ)\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Auth tests | \`${{ inputs.run_auth_tests }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| Admin tests | \`${{ inputs.run_admin_tests }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| Triggered by | \`$GITHUB_ACTOR\` |" >> $GITHUB_STEP_SUMMARY
 
       - name: Run auth boundary tests (no credentials needed)
@@ -227,6 +245,19 @@ jobs:
         env:
           E2E_SOURCE_SHA: ${{ github.sha }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: authenticated-results.json
+
+      - name: Run admin panel staging tests (read-only)
+        if: inputs.run_admin_tests
+        run: |
+          npx playwright test \
+            --reporter=list,json \
+            --config=e2e/admin-staging/playwright.admin-staging.config.ts
+        env:
+          E2E_SOURCE_SHA: ${{ github.sha }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: admin-results.json
+          E2E_STAGING_ADMIN_EMAIL: ${{ secrets.E2E_STAGING_ADMIN_EMAIL }}
+          E2E_STAGING_ADMIN_PASSWORD: ${{ secrets.E2E_STAGING_ADMIN_PASSWORD }}
+          E2E_STAGING_ADMIN_TOTP_SECRET: ${{ secrets.E2E_STAGING_ADMIN_TOTP_SECRET }}
 
       # ── Artifacts: STRICTLY ALLOWLISTED EVIDENCE ONLY ──
       # Never upload raw Playwright JSON, HTML, traces, HAR, videos,
