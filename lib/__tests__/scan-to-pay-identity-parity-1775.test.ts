@@ -228,3 +228,66 @@ describe('the two custody routes keep their answers', () => {
     expect((await readersOf(ROUTES[5])).late).not.toBe('waaiio_held');
   });
 });
+
+/** A synthetic platform key, built at run time so it never reads as a real key. */
+const PLATFORM_STRIPE_KEY = ['sk', 'platform', 'synthetic'].join('_');
+
+/**
+ * Provider verification reads the same identity: both rows must make verifyWithProvider call the
+ * provider with the account the checkout was created on. For direct-split Square that is the
+ * merchant's token from its payout_accounts row, never the platform's. For Stripe it is the platform
+ * account, with no Stripe-Account header, including a 'connect' classification.
+ */
+describe.each([
+  // Stripe creates this checkout on the platform account (no Stripe-Account on create), so it is verified there.
+  { name: 'merchant Stripe Connect', route: ROUTES[4], expect: { authorization: `Bearer ${PLATFORM_STRIPE_KEY}`, stripeAccount: null } },
+  { name: 'direct-split Square', route: ROUTES[6], expect: { authorization: 'Bearer sq_token_synthetic', stripeAccount: null } },
+  { name: 'direct-split Stripe', route: ROUTES[5], expect: { authorization: `Bearer ${PLATFORM_STRIPE_KEY}`, stripeAccount: null } },
+  { name: 'Waaiio-owned Stripe', route: ROUTES[1], expect: { authorization: `Bearer ${PLATFORM_STRIPE_KEY}`, stripeAccount: null } },
+])('$name: provider verification resolves the same account for both checkouts', ({ route, expect: want }) => {
+  const providerCalls: Array<{ url: string; authorization: string | null; stripeAccount: string | null }> = [];
+
+  beforeEach(() => {
+    providerCalls.length = 0;
+    vi.stubEnv('STRIPE_SECRET_KEY', PLATFORM_STRIPE_KEY);
+    vi.stubEnv('SQUARE_ACCESS_TOKEN', 'sq_platform_synthetic');
+    // The merchant's Square connection, as the payout account the routing answer names.
+    tables.payout_accounts = [{ id: 'payout-3', business_id: BIZ, gateway: 'square', is_active: true, square_access_token: 'sq_token_synthetic' }];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith(SUPABASE_URL)) return postgrest(input, init);
+      const headers = new Headers(init?.headers);
+      providerCalls.push({ url, authorization: headers.get('Authorization'), stripeAccount: headers.get('Stripe-Account') });
+      const body = url.includes('squareup')
+        ? { payment: { id: 'sq-pay-1', status: 'COMPLETED', amount_money: { amount: 4000, currency: 'USD' } } }
+        : { id: 'pi_synthetic', status: 'succeeded', amount: 4000, amount_received: 4000, currency: 'usd' };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+  });
+
+  it('the same provider call and outcome, on the account the checkout was created on', async () => {
+    m.gateway.name = route.gateway;
+    m.routing = { ...base, ...route.routing };
+    m.gateway.initializePayment = async (opts: unknown) => {
+      const o = opts as { referenceCode: string; existingPaymentId?: string };
+      if (!o.existingPaymentId) {
+        tables.payments.push({ id: `00000000-0000-4000-9000-${String(++serial).padStart(12, '0')}`, business_id: BIZ, booking_id: 'booking-1', gateway: route.gateway,
+          gateway_reference: `ref-${o.referenceCode}`, status: 'pending', amount: 40, metadata: {} });
+      }
+      return { url: `https://checkout.example/${o.referenceCode}`, reference: `ref-${o.referenceCode}` };
+    };
+    const scan = await scanToPay(), shared = await sharedCheckout();
+    const { verifyWithProvider } = await import('@/lib/payments/provider-adapters');
+    const verify = async (row: Row) => {
+      providerCalls.length = 0;
+      const outcome = await verifyWithProvider(client() as never, {
+        provider: route.gateway as never, gatewayReference: 'pi_synthetic', expectedAmount: 40, expectedCurrency: 'USD',
+        paymentMetadata: row.metadata, businessId: BIZ, isNewAuthority: false,
+      });
+      return { status: outcome.status, calls: providerCalls.map(c => ({ authorization: c.authorization, stripeAccount: c.stripeAccount })) };
+    };
+    const fromScan = await verify(scan), fromShared = await verify(shared);
+    expect(fromScan).toEqual(fromShared);
+    expect(fromScan).toEqual({ status: 'verified', calls: [want] });
+  });
+});

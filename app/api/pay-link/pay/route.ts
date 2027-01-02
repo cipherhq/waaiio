@@ -302,7 +302,9 @@ export async function POST(request: NextRequest) {
           ...(providerConnectionId && { provider_connection_id: providerConnectionId }),
           ...(payoutAccountId && !providerConnectionId && { provider_connection_id: payoutAccountId }),
           ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
-          ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+          // As the shared checkout: only the Paystack adapter writes these. A Stripe session is created on the
+          // platform account, so provider verification must not be pointed at a connected account (#1775).
+          ...(connectAccountId && gatewayName === 'paystack' && { connect: true, connect_account_id: connectAccountId }),
           ...splitMarker,
         },
       })
