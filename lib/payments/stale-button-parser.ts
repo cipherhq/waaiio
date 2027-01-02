@@ -32,6 +32,12 @@ export interface StaleButtonParseResult {
  * @param messageType - The message type ('button', 'text', 'list', etc.)
  * @param currentStep - The current session step
  */
+/** Steps where a session is legitimately waiting on a customer's payment. Also read by lib/bot/money-in-progress.ts. */
+export const PAYMENT_WAITING_STEPS = [
+  'payment', 'await_payment', 'await_ticket_payment', 'await_order_payment',
+  'create_booking', 'reservation_payment', 'await_invoice_payment', 'await_donation_payment',
+] as const;
+
 export function parseStalePaymentButton(
   text: string,
   messageType: string,
@@ -46,11 +52,7 @@ export function parseStalePaymentButton(
   if (messageType !== 'button') return NOT_MATCHED;
 
   // If session IS at a legitimate payment-waiting step, this is NOT stale
-  const paymentWaitingSteps = [
-    'payment', 'await_payment', 'await_ticket_payment', 'await_order_payment',
-    'create_booking', 'reservation_payment', 'await_invoice_payment', 'await_donation_payment',
-  ];
-  if (paymentWaitingSteps.includes(currentStep)) return NOT_MATCHED;
+  if ((PAYMENT_WAITING_STEPS as readonly string[]).includes(currentStep)) return NOT_MATCHED;
 
   // Generic forms (exact match)
   if (text === 'i_paid' || text === 'i_paid_online') {

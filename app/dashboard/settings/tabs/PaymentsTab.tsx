@@ -12,6 +12,7 @@ import { t } from '@/lib/dashboard-i18n';
 import { SETUP_AVAILABLE_GATEWAYS } from '@/lib/payments/gateway-resolver';
 import { BankChangeConfirmModal, type BankChangeConfirmation } from '@/components/dashboard/BankChangeConfirmModal';
 import { WaaiioDeliveryCard } from '@/components/dashboard/WaaiioDeliveryCard';
+import { ALL_CHANNELS, CHANNEL_CONFIG, type PaymentChannel } from '@/lib/payments/payment-channel-config';
 
 interface DeliveryZone {
   id?: string;
@@ -449,9 +450,7 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
   const [recurringEnabled, setRecurringEnabled] = useState(business.recurring_enabled ?? false);
   const [selectedGateway, setSelectedGateway] = useState<string>(business.payment_gateway || 'auto');
 
-  // Payment channels state
-  const ALL_CHANNELS = ['card', 'bank_transfer', 'ussd', 'qr', 'mobile_money'] as const;
-  type PaymentChannel = (typeof ALL_CHANNELS)[number];
+  // Payment channels state (ALL_CHANNELS, PaymentChannel and CHANNEL_CONFIG: lib/payments/payment-channel-config.ts)
   const rawChannels = (business as unknown as { payment_channels?: PaymentChannel[] }).payment_channels ?? null;
   // Owner 2026-12-09: Pay with Transfer is always on and cannot be unticked.
   const ALWAYS_ON_CHANNEL: PaymentChannel = 'bank_transfer';
@@ -770,14 +769,6 @@ export function PaymentsTab({ business, capabilities, country, curr, saving, set
       setConnectingGateway(null);
     }
   }
-
-  const CHANNEL_CONFIG: { id: PaymentChannel; label: string; description: string; countries: string[] | null }[] = [
-    { id: 'card', label: 'Card (Visa, Mastercard, Verve)', description: 'Accept debit and credit card payments', countries: null },
-    { id: 'bank_transfer', label: 'Bank Transfer', description: 'Direct bank transfer payments', countries: ['NG', 'GH'] },
-    { id: 'ussd', label: 'USSD', description: 'Pay via USSD short codes', countries: ['NG', 'GH'] },
-    { id: 'qr', label: 'QR Code', description: 'Scan-to-pay QR code payments', countries: ['NG'] },
-    { id: 'mobile_money', label: 'Mobile Money', description: 'Mobile money wallet payments', countries: ['GH'] },
-  ];
 
   const visibleChannels = CHANNEL_CONFIG.filter(ch => ch.countries === null || ch.countries.includes(country));
 
