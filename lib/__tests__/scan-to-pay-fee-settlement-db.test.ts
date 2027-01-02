@@ -24,7 +24,9 @@
  * - S4a: reconcilePayment itself records the fee; S4e: booking, invoice, reservation and campaign
  *   payments that carry a link id never take the Scan to Pay branch;
  * - S7: the database refuses a fee row for another shop on this shop's payment, and a payment with
- *   a malformed currency gets no fee row and a critical finalization failure.
+ *   a malformed currency gets no fee row and a critical finalization failure;
+ * - #1764: a pending payment whose contact details were erased (M722) still finalizes: critical
+ *   success and exactly one fee row (payment_link_id stays; no step needs the cleared keys).
  *
  * Rates here are test config, not the live figures. Fails, never skips, without a disposable local database.
  */
@@ -358,6 +360,23 @@ describe('the authority chain and the branch boundary (S4a, S4e)', () => {
     // (checked). For the other three the one-fee-row-per-payment rule already keeps a second row out,
     // so those cases prove the outcome (one row, the entity's own) rather than the branch decision.
     expect(rows).toHaveLength(kind === 'campaign' ? 0 : 1);
+  });
+});
+
+describe('customer delete before payment (#1764, M722)', () => {
+  it('a pending payment whose contact details were erased still finalizes once, with one fee row', async () => {
+    const s = await shop();
+    await q(`GRANT SELECT, UPDATE ON public.payments TO service_role`); // CI has no Supabase default privileges
+    const phone = '2348031117777';
+    const p = await scanPayment(s, { extra: { customer_name: 'Ada', customer_phone: `+${phone}` } });
+    const erased = await as('service_role', `SELECT public.svc_erase_scan_to_pay_contacts($1, $2) AS n`, [s.biz, phone]);
+    expect(erased).toMatchObject({ ok: true, rows: [{ n: 1 }] });
+    const [after] = await q(`SELECT metadata FROM public.payments WHERE id = $1`, [p.id]);
+    for (const k of ['customer_name', 'customer_phone', 'customer_email']) expect(after.metadata).not.toHaveProperty(k);
+    expect(after.metadata.payment_link_id).toBe(s.link);
+    expect((await finalize({ ...p, metadata: after.metadata })).status).toBe('completed');
+    expect(processed.filter(r => r.id === p.id).map(r => r.result)).toEqual([expect.objectContaining({ criticalSuccess: true })]);
+    expect(await fees(p.id)).toEqual([{ business_id: s.biz, transaction_amount: 100, fee_percentage: 3, fee_total: 3, is_direct_transfer: false }]);
   });
 });
 
