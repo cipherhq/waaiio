@@ -12,6 +12,8 @@
 -- ORDER: roll M723 back FIRST, before any earlier rollback that checks cancel_stale_order_atomic's body
 -- (640, 606, 595 and the chains that include them), and reapply it LAST.
 -- Deploy an app version that no longer reads these objects before or with this rollback.
+-- M724 (review requests) is numbered after M723 but merged first; the two share no object. Apply 723 BEFORE
+-- 724 in every environment (neither is applied anywhere yet), and run 724's rollback BEFORE this one.
 -- ════════════════════════════════════════════════════════════════════════════
 BEGIN;
 SET LOCAL lock_timeout = '5s';

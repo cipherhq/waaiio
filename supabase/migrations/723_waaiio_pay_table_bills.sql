@@ -22,6 +22,9 @@
 -- SEC-005). No INSERT/UPDATE/DELETE grant for anon, authenticated or service_role: the S3 functions of
 -- later slices are the only writers.
 --
+-- ORDER: apply 723 BEFORE 724 in every environment (724 merged first but sorts after; neither is applied
+-- anywhere yet). The two share no object. Roll back 724 before 723.
+--
 -- INERT: no application code writes these tables or sets these columns yet, so no existing order,
 -- alert or stale-cleanup result changes. Rollback: docs/ops/723-waaiio-pay-table-bills-rollback.sql.
 -- ════════════════════════════════════════════════════════════════════════════
