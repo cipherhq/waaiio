@@ -16,7 +16,7 @@
       - `table_order_accept_727` records Accept in its own field.
     - Rollback: `docs/ops/727-waaiio-pay-table-ordering-rollback.sql`. It refuses while any table code, bill, bill order or `'table'` marker exists, narrows the CHECK back only after that, and is safe to run twice.
   - New routes, with nothing linking to them yet:
-    - `app/api/table/[token]/order` sends an order. It needs a verified phone code and Premium or trial, is refused outside business hours ("Closed now") and applies the web checkout gate.
+    - `app/api/table/[token]/order` sends an order. It needs a verified phone code and Premium or trial, is refused outside business hours ("Closed now") and applies the web checkout gate. Saved business hours count only while the shop has auto-reply switched on, the same rule as the bot (Owner, 2027-01-02); otherwise table ordering is always open.
     - `app/api/table/[token]/bill` shows the live bill: first names only, no phone or email.
     - `app/api/table-codes` lists and issues the owner's table codes, behind a Premium gate.
     - `app/api/orders/[id]/table-accept` records the owner's Accept.
@@ -27,8 +27,8 @@
     - New: `lib/__tests__/waaiio-pay-table-ordering-727-db.test.ts` (12, real PostgreSQL, its own CI step) and `lib/__tests__/table-pay-routes-727.test.ts` (15).
     - Updated: `lib/__tests__/customer-delete-order-fields.test.ts`.
     - The rollback chains in the 565, 595, 606, 671, 721 and 723 tests, in `scripts/ci-verify-m606-pay-on-delivery-stage-1.sh` and in the M640/M644 CI steps now roll M727 back first and reapply it last.
-- **What it affects:** nothing live until slice 2b links the pages. Ordinary web checkout, web order cancel, stale-order cleanup and order payment start behave exactly as before for every order that is not on a table bill, and the DB test checks each one.
+- **What it affects:** nothing live. Every new table route is gated behind a switch, off by default, and no page links to them until slice 2b. Ordinary web checkout, web order cancel, stale-order cleanup and order payment start behave exactly as before for every order that is not on a table bill, and the DB test checks each one.
 - **What could break:**
   - Any later migration that rewrites one of the four functions above must roll M727 back first and reapply it last (the migration header says so).
   - The dashboard's order status change returns a database refusal for a table order until slice 2b adds a friendly message.
-  - The Edge Function change takes effect only when the function is next deployed.
+  - Deploy order: deploy the `web-order-cleanup` Edge Function only after M723 and M727 are in that database. Its order read filters on `orders.table_bill_id` (M723), so deployed earlier, or after an M723 rollback, the read fails on every run and ordinary web orders stop being released. The deploy is an Owner-gated step.

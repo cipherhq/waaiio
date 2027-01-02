@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { tablePayEnabled } from '@/lib/table-pay/server';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
@@ -16,6 +17,7 @@ const isUuid = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]
  * Inert in 2a: no page links here until slice 2b.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!tablePayEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // switched off until release
   try {
     const rateLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'table-accept'), 60, 60_000);
     if (rateLimit) return rateLimit;

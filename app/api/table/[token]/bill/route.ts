@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
-import { isTableToken, resolveTableCode, TABLE_CODE_GONE } from '@/lib/table-pay/server';
+import { isTableToken, resolveTableCode, TABLE_CODE_GONE, tablePayEnabled } from '@/lib/table-pay/server';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -28,6 +28,7 @@ const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
  * several guests poll every 5 seconds (F19, S9). Inert in 2a: no page links here until slice 2b.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
+  if (!tablePayEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // switched off until release
   // Several guests at one table polling every 5 seconds share an address: 12 a minute each.
   const ipLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'table-bill'), 120, 60_000);
   if (ipLimit) return ipLimit;

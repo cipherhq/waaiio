@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { rateLimitResponseAsync, getRateLimitKey } from '@/lib/rate-limit';
-import { hasTablePlan, newTableToken } from '@/lib/table-pay/server';
+import { hasTablePlan, newTableToken, tablePayEnabled } from '@/lib/table-pay/server';
 import { logger } from '@/lib/logger';
 
 const PREMIUM_GATE = 'Waaiio Pay tables and Charge are part of Premium.';
@@ -32,6 +32,7 @@ async function authorize(businessId: unknown, action: 'manage_existing' | 'creat
  * Inert in 2a: no page links here until slice 2b.
  */
 export async function GET(request: NextRequest) {
+  if (!tablePayEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // switched off until release
   try {
     const auth = await authorize(request.nextUrl.searchParams.get('businessId'), 'manage_existing');
     if (auth.error) return auth.error;
@@ -57,6 +58,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!tablePayEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // switched off until release
   try {
     const rateLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'table-codes'), 30, 60_000);
     if (rateLimit) return rateLimit;

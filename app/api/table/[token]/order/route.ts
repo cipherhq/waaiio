@@ -8,7 +8,7 @@ import { buildOrderLines, parseCartLines } from '@/lib/shop/web-checkout-lines';
 import { resolveWebGuestUser } from '@/lib/shop/web-guest-user';
 import { availabilityTimezone, localDayIn } from '@/lib/products/availability-today';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
-import { hasTablePlan, isTableToken, resolveTableCode, tableClosedNow, TABLE_CODE_GONE } from '@/lib/table-pay/server';
+import { hasTablePlan, isTableToken, resolveTableCode, tableClosedNow, TABLE_CODE_GONE, tablePayEnabled } from '@/lib/table-pay/server';
 import { logger } from '@/lib/logger';
 import { safeLogErrorContext } from '@/lib/errors';
 
@@ -36,6 +36,7 @@ const fail = (status: number, code: string, error: string, extra: Json = {}) =>
  * Inert in 2a: no page links here until slice 2b.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
+  if (!tablePayEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // switched off until release
   const ipLimit = await rateLimitResponseAsync(getRateLimitKey(request, 'table-order'), 10, 60_000);
   if (ipLimit) return ipLimit;
 

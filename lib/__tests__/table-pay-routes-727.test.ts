@@ -16,7 +16,7 @@
  * - POST /api/orders/[id]/table-accept: owner only; maps the function's answers.
  * - tableClosedNow: no hours set stays open; hours set and outside them is closed.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
 type Call = { table: string; op: string; payload?: unknown; filters: unknown[][]; columns?: string };
@@ -111,6 +111,34 @@ beforeEach(() => {
   m.withinHours = true;
   m.biz = { id: 'biz-1', name: 'Shop', country_code: 'NG', bot_code: 'B1', timezone: 'Africa/Lagos', gateway: 'paystack', currency: 'NGN' };
   m.quote = { server_total: 200, server_discount: 0, server_volume_discount: 0, tax_snapshot: null };
+  vi.stubEnv('WAAIIO_PAY_TABLES_ENABLED', 'true');
+});
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe('the Waaiio Pay tables switch (off by default)', () => {
+  it('every table route refuses with 404 before any read, write or function call while the switch is off or unset', async () => {
+    liveTable();
+    verifiedToken();
+    premium();
+    for (const value of [undefined, 'false', '1', 'TRUE']) {
+      if (value === undefined) vi.stubEnv('WAAIIO_PAY_TABLES_ENABLED', undefined as unknown as string);
+      else vi.stubEnv('WAAIIO_PAY_TABLES_ENABLED', value);
+      m.calls = [];
+      const responses = [
+        await sendOrder(),
+        await bill(new NextRequest(`http://localhost/api/table/${CODE}/bill`), ctx()),
+        await listCodes(new NextRequest(`http://localhost/api/table-codes?businessId=${BIZ}`)),
+        await issueCode(new NextRequest('http://localhost/api/table-codes', { method: 'POST', body: JSON.stringify({ businessId: BIZ, resourceId: SEAT }) })),
+        await accept(new NextRequest(`http://localhost/api/orders/${ORDER}/table-accept`, { method: 'POST', body: JSON.stringify({ businessId: BIZ }) }),
+          { params: Promise.resolve({ id: ORDER }) }),
+      ];
+      for (const res of responses) {
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: 'Not found' });
+      }
+      expect(m.calls).toEqual([]);
+    }
+  });
 });
 
 describe('POST /api/table/[token]/order', () => {
@@ -139,7 +167,7 @@ describe('POST /api/table/[token]/order', () => {
     expect(starter.status).toBe(403);
     expect((await starter.json()).code).toBe('NOT_AVAILABLE');
     premium();
-    m.results['whatsapp_config.select'] = { data: { business_hours: { monday: { enabled: true, open: '09:00', close: '17:00' } } }, error: null };
+    m.results['whatsapp_config.select'] = { data: { auto_reply_enabled: true, business_hours: { monday: { enabled: true, open: '09:00', close: '17:00' } } }, error: null };
     m.withinHours = false;
     const closed = await sendOrder();
     expect(closed.status).toBe(409);
@@ -306,18 +334,37 @@ describe('POST /api/orders/[id]/table-accept', () => {
   });
 });
 
-describe('tableClosedNow (Q27 B)', () => {
-  it('stays open with no hours set or a failed read, and is closed outside set hours', async () => {
+describe('tableClosedNow (Q27 B; hours count only while auto-reply is on, Owner 2027-01-02)', () => {
+  const hours = { friday: { enabled: true, open: '09:00', close: '17:00' } };
+  it('auto-reply ON: stays open with no hours set or a failed read, and is closed outside set hours', async () => {
     const db = makeDb() as never;
     expect(await tableClosedNow(db, 'biz-1', null)).toBe(false);
-    m.results['whatsapp_config.select'] = { data: { business_hours: {} }, error: null };
+    m.results['whatsapp_config.select'] = { data: { auto_reply_enabled: true, business_hours: {} }, error: null };
     expect(await tableClosedNow(db, 'biz-1', null)).toBe(false);
     m.results['whatsapp_config.select'] = { data: null, error: { message: 'boom' } };
     expect(await tableClosedNow(db, 'biz-1', null)).toBe(false);
-    m.results['whatsapp_config.select'] = { data: { business_hours: { friday: { enabled: true, open: '09:00', close: '17:00' } } }, error: null };
+    m.results['whatsapp_config.select'] = { data: { auto_reply_enabled: true, business_hours: hours }, error: null };
     m.withinHours = false;
     expect(await tableClosedNow(db, 'biz-1', 'Africa/Lagos')).toBe(true);
     m.withinHours = true;
     expect(await tableClosedNow(db, 'biz-1', 'Africa/Lagos')).toBe(false);
+    expect(m.calls.find(c => c.table === 'whatsapp_config')?.columns).toBe('business_hours, auto_reply_enabled');
+  });
+  it('auto-reply OFF (or not set): saved hours are ignored and table ordering stays open, even outside those hours', async () => {
+    const db = makeDb() as never;
+    m.withinHours = false;
+    for (const flag of [false, null, undefined]) {
+      m.results['whatsapp_config.select'] = { data: { auto_reply_enabled: flag, business_hours: hours }, error: null };
+      expect(await tableClosedNow(db, 'biz-1', 'Africa/Lagos')).toBe(false);
+    }
+  });
+  it('the order route takes a table order outside saved hours when auto-reply is off', async () => {
+    liveTable(); verifiedToken(); premium();
+    m.withinHours = false;
+    m.results['whatsapp_config.select'] = { data: { auto_reply_enabled: false, business_hours: hours }, error: null };
+    m.results['rpc.svc_table_order_place_727'] = { data: { order_id: ORDER, reference_code: 'WA-1', bill_id: BILL }, error: null };
+    const res = await sendOrder({ expectedTotal: 200 });
+    expect(res.status).not.toBe(409);
+    expect(rpcCalls().some(c => c.op === 'svc_table_order_place_727')).toBe(true);
   });
 });

@@ -7,6 +7,12 @@ import { isWithinBusinessHours, type BusinessHours } from '@/lib/bot/business-ho
  * Waaiio Pay tables (#1757 slice 2a), server-side helpers shared by the table routes.
  */
 
+/**
+ * Waaiio Pay tables stay switched off until the Owner switches them on (server-side switch, off by
+ * default, the same pattern as WAAIIO_WEB_BANK_ENABLED). Every table route checks it first.
+ */
+export const tablePayEnabled = () => process.env.WAAIIO_PAY_TABLES_ENABLED === 'true';
+
 /** What a guest sees for a replaced code or a switched-off table (F10, F11). */
 export const TABLE_CODE_GONE = 'This table code is no longer in use. Please ask staff for help.';
 
@@ -61,13 +67,17 @@ const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'satur
 
 /**
  * Q27 B (Owner, 2027-01-01): when the shop has set business hours, no table order is taken outside
- * them. A shop with no hours set stays open. A failed read does not close the shop (the web shop
- * has no hours check today; this only adds one where hours are set).
+ * them. Owner, 2027-01-02: the saved hours count only while the shop has auto-reply switched on, the
+ * same rule the bot uses (bot.service.ts auto-reply checks). The Settings card saves a default week
+ * even with auto-reply off, so hours saved with auto-reply off do not close table ordering.
+ * A shop with auto-reply off, or no hours set, stays open. A failed read does not close the shop
+ * (the web shop has no hours check today; this only adds one where hours are in use).
  */
 export async function tableClosedNow(service: SupabaseClient, businessId: string, timezone: string | null): Promise<boolean> {
   const { data, error } = await service.from('whatsapp_config')
-    .select('business_hours').eq('business_id', businessId).maybeSingle();
+    .select('business_hours, auto_reply_enabled').eq('business_id', businessId).maybeSingle();
   if (error || !data) return false;
+  if (data.auto_reply_enabled !== true) return false;
   const hours = data.business_hours as BusinessHours | null;
   if (!hours || typeof hours !== 'object') return false;
   const set = WEEKDAYS.some(day => {
