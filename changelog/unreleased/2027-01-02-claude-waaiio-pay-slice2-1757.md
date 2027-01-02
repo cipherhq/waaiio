@@ -1,9 +1,34 @@
 ## 2027-01-02 — Waaiio Pay slice 2a: table codes, table ordering and the live bill (server side, inert) (#1757)
 
-**What changed:** Migration M727 plus server routes for table ordering (Waaiio Pay, #1757 slice 2a). Nothing links to them yet (the pages come in slice 2b), so no existing behavior changes.
-
-**Files:** in progress; completed before review.
-
-**What it affects:** nothing live until slice 2b links the pages.
-
-**What could break:** in progress.
+- **What changed:**
+  - `supabase/migrations/727_waaiio_pay_table_ordering.sql` (M727), built on M723's table bills:
+    - The stock marker class `'table'` is added to `order_stock_applications` (the CHECK is widened, plus a CHECK that a table marker has no expiry and no payment). Stock is taken when the order is sent (Q23 A), through `create_order_atomic`, the same code and the same product/variant lock order as every other order. The marker is then relabelled `'table'`, so no new locking code is added.
+    - A table order stays `pending` until its bill is paid (Q26 B): a status guard refuses every status change on a table-bill order unless the later bill-payment slice marks it in the same transaction (the M606 pattern).
+    - A BEFORE INSERT trigger sets the order's bill and first name from a one-transaction intent, because M723's guard allows neither field to change afterwards.
+    - In-place rewrites of existing functions, each with a marker and a rollback check of the exact pre-M727 body hash:
+      - `cancel_order_immediate` refuses a table order (`table_bill`).
+      - `svc_dva_admit_order_payment_dispatch` blocks a table order, so the ordinary order payment start cannot pay one table order on its own.
+      - `orders_table_fields_guard_723` lets the server erase the first name on a finished order (customer delete).
+      - `private.web_checkout_place_order`'s unpaid-order check and shop-busy count skip table orders.
+    - New private functions, callable only by `service_role` through `svc_table_*_727` wrappers:
+      - `table_code_issue_727` issues or replaces a table code.
+      - `table_order_place_727` places an order on the open bill. It is idempotent per checkout token, so two sends with the same token take stock once.
+      - `table_order_accept_727` records Accept in its own field.
+    - Rollback: `docs/ops/727-waaiio-pay-table-ordering-rollback.sql`. It refuses while any table code, bill, bill order or `'table'` marker exists, narrows the CHECK back only after that, and is safe to run twice.
+  - New routes, with nothing linking to them yet:
+    - `app/api/table/[token]/order` sends an order. It needs a verified phone code and Premium or trial, is refused outside business hours ("Closed now") and applies the web checkout gate.
+    - `app/api/table/[token]/bill` shows the live bill: first names only, no phone or email.
+    - `app/api/table-codes` lists and issues the owner's table codes, behind a Premium gate.
+    - `app/api/orders/[id]/table-accept` records the owner's Accept.
+    - The shared helpers are in `lib/table-pay/server.ts`.
+  - `app/api/customers/delete/route.ts`: customer delete also clears `orders.table_orderer_first_name` on finished orders (carry-forward on #1757).
+  - `supabase/functions/web-order-cleanup/index.ts`: the cleanup run leaves out table orders. Otherwise old unpaid table orders would fill its 20-order run and ordinary web orders would no longer be released.
+  - Tests:
+    - New: `lib/__tests__/waaiio-pay-table-ordering-727-db.test.ts` (12, real PostgreSQL, its own CI step) and `lib/__tests__/table-pay-routes-727.test.ts` (15).
+    - Updated: `lib/__tests__/customer-delete-order-fields.test.ts`.
+    - The rollback chains in the 565, 595, 606, 721 and 723 tests, in `scripts/ci-verify-m606-pay-on-delivery-stage-1.sh` and in the M640/M644 CI steps now roll M727 back first and reapply it last.
+- **What it affects:** nothing live until slice 2b links the pages. Ordinary web checkout, web order cancel, stale-order cleanup and order payment start behave exactly as before for every order that is not on a table bill, and the DB test checks each one.
+- **What could break:**
+  - Any later migration that rewrites one of the four functions above must roll M727 back first and reapply it last (the migration header says so).
+  - The dashboard's order status change returns a database refusal for a table order until slice 2b adds a friendly message.
+  - The Edge Function change takes effect only when the function is next deployed.

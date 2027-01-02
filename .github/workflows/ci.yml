@@ -5102,6 +5102,7 @@ jobs:
           test -f lib/__tests__/web-bank-tender-640.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_tender_640_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/727-waaiio-pay-table-ordering-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/723-waaiio-pay-table-bills-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_tender_640_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
@@ -5139,6 +5140,7 @@ jobs:
           test -f lib/__tests__/web-bank-proof-644.pg.test.ts
           export TESTED_COMMIT_SHA=$(git rev-parse HEAD)
           createdb --template=waaiio_release_oracle waaiio_web_bank_proof_644_test
+          psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/727-waaiio-pay-table-ordering-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/723-waaiio-pay-table-bills-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/711-customer-fee-web-shop-card-rollback.sql
           psql -q -v ON_ERROR_STOP=1 -d waaiio_web_bank_proof_644_test -f docs/ops/673-refund-recovery-lease-fence-rollback.sql
@@ -5872,6 +5874,20 @@ jobs:
           createdb --template=waaiio_release_oracle m723_test
           npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m723.json
           node -e "const r=require('./m723.json');if(r.numTotalTests!==11||r.numPassedTests!==11||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 11/11');process.exit(1)}console.log('M723 Waaiio Pay table bills: 11 passed, 0 skipped')"
+      - name: "M727 Waaiio Pay table ordering (full replay, PG17)"
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/m727_test
+        run: |
+          set -euo pipefail
+          f=lib/__tests__/waaiio-pay-table-ordering-727-db.test.ts
+          test -f $f
+          createdb --template=waaiio_release_oracle m727_test
+          npx vitest run $f --testTimeout=60000 --reporter=verbose --reporter=json --outputFile.json=m727.json
+          node -e "const r=require('./m727.json');if(r.numTotalTests!==12||r.numPassedTests!==12||r.numPendingTests||r.numTodoTests||r.numFailedTests){console.error('want 12/12');process.exit(1)}console.log('M727 Waaiio Pay table ordering: 12 passed, 0 skipped')"
       - name: "QA-shop seed (full replay, PG17)"
         env:
           PGHOST: localhost

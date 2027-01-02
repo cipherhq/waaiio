@@ -14,7 +14,8 @@
  * - capture_merchant_notification queues no "sale" alert for a bill-linked order and still does for an
  *   ordinary one;
  * - the rollback refuses while table-bill state exists, then runs twice and restores both function bodies
- *   exactly; re-applying M723 restores the head catalog.
+ *   exactly; re-applying M723 restores the head catalog. M727 (slice 2a), when present, is rolled back
+ *   before it and reapplied after it.
  *
  * Run: TEST_DATABASE_URL=postgresql://postgres@localhost:5432/m723_test npx vitest run lib/__tests__/waaiio-pay-table-bills-723-db.test.ts
  */
@@ -27,6 +28,9 @@ import { pool, q, as, user, shop, order } from './fixtures/late-payment-world';
 const ROOT = join(__dirname, '..', '..');
 const M723 = readFileSync(join(ROOT, 'supabase/migrations/723_waaiio_pay_table_bills.sql'), 'utf8');
 const ROLLBACK = readFileSync(join(ROOT, 'docs/ops/723-waaiio-pay-table-bills-rollback.sql'), 'utf8');
+// M727 (slice 2a) builds on these tables and columns: it is rolled back before M723 and reapplied after it.
+const M727 = readFileSync(join(ROOT, 'supabase/migrations/727_waaiio_pay_table_ordering.sql'), 'utf8');
+const M727_ROLLBACK = readFileSync(join(ROOT, 'docs/ops/727-waaiio-pay-table-ordering-rollback.sql'), 'utf8');
 const TABLES = ['table_codes', 'table_bills', 'table_bill_payments'];
 // The bodies M723 was written against: M640's cancel_stale_order_atomic and M721's capture_merchant_notification.
 const PRE_M723 = {
@@ -210,7 +214,14 @@ describe('M723 Waaiio Pay table bills (real PostgreSQL)', () => {
     const b = await bill(s, await table(s));
     const onBill = await billOrder(s, owner, b);
     const ordinary = await order(s, owner, 'pending');
-    await q(`UPDATE public.orders SET status = 'confirmed' WHERE id = ANY($1::uuid[])`, [[onBill, ordinary]]);
+    // M727's status guard lets a table order leave "pending" only with its bill's mark, taken in the same
+    // transaction (later slices' bill functions do this); on a database without M727 the mark is skipped.
+    await q(`DO $t$ BEGIN
+      IF to_regprocedure('private.table_allow_status_change_727(uuid)') IS NOT NULL THEN
+        PERFORM private.table_allow_status_change_727('${onBill}'::uuid);
+      END IF;
+      UPDATE public.orders SET status = 'confirmed' WHERE id IN ('${onBill}'::uuid, '${ordinary}'::uuid);
+    END $t$`);
     const alerts = async (id: string) => (await q(`SELECT count(*)::int AS n FROM public.merchant_notification_deliveries
       WHERE source_table = 'orders' AND source_id = $1 AND event = 'sale'`, [id]))[0].n;
     expect(await alerts(onBill)).toBe(0);
@@ -237,6 +248,8 @@ describe('M723 Waaiio Pay table bills (real PostgreSQL)', () => {
         WHERE table_bill_id IS NOT NULL;
       ALTER TABLE public.orders ENABLE TRIGGER orders_table_fields_guard_723;
       DELETE FROM public.table_bill_payments; DELETE FROM public.table_codes; DELETE FROM public.table_bills;`);
+    const hasM727 = (await q(`SELECT to_regprocedure('private.table_order_place_727(text,uuid,uuid,jsonb)') IS NOT NULL AS p`))[0].p as boolean;
+    if (hasM727) await q(M727_ROLLBACK);
     await q(ROLLBACK);
     await q(ROLLBACK);
     expect({ cancel: await fnSha('public.cancel_stale_order_atomic(uuid)'), capture: await fnSha('public.capture_merchant_notification()') })
@@ -247,6 +260,7 @@ describe('M723 Waaiio Pay table bills (real PostgreSQL)', () => {
       WHERE table_schema = 'public' AND table_name = 'orders' AND column_name LIKE 'table\\_%'`))[0].n).toBe(0);
     await q(M723);
     await q(M723);
+    if (hasM727) await q(M727);
     expect({ cancel: await fnSha('public.cancel_stale_order_atomic(uuid)'), capture: await fnSha('public.capture_merchant_notification()') }).toEqual(head);
   });
 });

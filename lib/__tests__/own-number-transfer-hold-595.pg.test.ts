@@ -47,7 +47,11 @@ const M650_ROLLBACK_IN_TX = read('docs/ops/650-web-bank-proof-maintenance-rollba
 const M651_ROLLBACK_IN_TX = read('docs/ops/651-web-bank-provider-credential-fence-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M711_ROLLBACK_IN_TX = read('docs/ops/711-customer-fee-web-shop-card-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M723_ROLLBACK_IN_TX = read('docs/ops/723-waaiio-pay-table-bills-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M727_ROLLBACK_IN_TX = read('docs/ops/727-waaiio-pay-table-ordering-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 async function undoLaterMigrations(c: pg.PoolClient) {
+  // M727 rewrote cancel_order_immediate (checked by M640's rollback) and builds on M723: it goes first.
+  const ordering = await c.query("SELECT to_regprocedure('private.table_order_place_727(text,uuid,uuid,jsonb)') IS NOT NULL AS present");
+  if (ordering.rows[0].present) await c.query(M727_ROLLBACK_IN_TX);
   // M723 rewrote cancel_stale_order_atomic in place after M640; its rollback goes first (newest first).
   const bills = await c.query("SELECT to_regclass('public.table_bills') IS NOT NULL AS present");
   if (bills.rows[0].present) await c.query(M723_ROLLBACK_IN_TX);

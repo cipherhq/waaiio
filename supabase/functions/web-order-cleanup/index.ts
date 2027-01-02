@@ -38,6 +38,9 @@ Deno.serve(async () => {
     .select('id, channel, status, created_at')
     .eq('channel', 'web')
     .eq('status', 'pending')
+    // M727 (#1757): a Waaiio Pay table order stays pending until its bill is paid and is never
+    // released here. Leave it out, or old table orders would fill every 20-order run.
+    .is('table_bill_id', null)
     .lt('created_at', holdCutoffIso(now))
     .order('created_at', { ascending: true })
     .limit(MAX_ORDERS_PER_RUN);
