@@ -1463,8 +1463,9 @@ export async function sendProactiveConfirmation(
 
         // 7a. owner_notif_inapp — REAL INSERT inside lifecycle
         await te.driveInternalEffect(supabase, payment.id, 'owner_notif_inapp', claimToken, async () => {
-          if (skipOwnerAlerts) return; // #1813: completes with no alert
-          if (payment.booking_id && ownerNotifBooking?.flow_type === 'payment') {
+          if (skipOwnerAlerts) {
+            // #1813: completes with no alert
+          } else if (payment.booking_id && ownerNotifBooking?.flow_type === 'payment') {
             const svc = ownerNotifBooking.services as unknown as { name: string } | null;
             await supabase.from('notifications').insert({ business_id: businessId, booking_id: payment.booking_id, type: 'payment', channel: 'whatsapp',
               body: `Payment received: ${svc?.name || 'Payment'} ${referenceCode}. Amount: ${formatCurrency(payment.amount, countryCode)}`, status: 'delivered', delivered_at: new Date().toISOString() });
