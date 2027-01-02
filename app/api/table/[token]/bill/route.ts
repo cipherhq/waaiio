@@ -14,6 +14,9 @@ type OrderRow = {
   status: string; created_at: string; order_items: Item[] | null;
 };
 
+/** How long after settling a bill `?bill=<id>` can still show it (the "just settled" screen). */
+export const SETTLED_BILL_WINDOW_MS = 15 * 60_000;
+
 const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
 
 /**
@@ -21,7 +24,8 @@ const money = (v: unknown) => Math.round((Number(v) || 0) * 100) / 100;
  *
  * Shows the table's open bill: each order with the orderer's first name as typed (Q12 A), its items
  * and amounts, what has been paid and what is left. No phone, email or other details. `?bill=<id>`
- * shows a bill of this same table that has just been settled, so the page can say so.
+ * shows a bill of this same table (and shop) only while it is the open bill or was settled within
+ * SETTLED_BILL_WINDOW_MS, so the page can say so; an older bill reads as no bill.
  *
  * Reading does not depend on the plan: open bills stay visible and payable after Premium ends (F30).
  * A replaced code or a switched-off table shows "no longer in use" (F10, F11). The rate limit lets
@@ -46,8 +50,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       .select('id, status, total_amount, paid_amount, opened_at, closed_at')
       .eq('seating_resource_id', table.resourceId).eq('business_id', table.businessId);
     billQuery = billId ? billQuery.eq('id', billId) : billQuery.eq('status', 'open');
-    const { data: bill, error: billErr } = await billQuery.maybeSingle();
+    const { data: found, error: billErr } = await billQuery.maybeSingle();
     if (billErr) return fail(500, 'ERROR', 'Something went wrong, please try again');
+    // A past bill stays private: only the open bill, or one settled moments ago, is shown.
+    const closedMs = found?.closed_at ? Date.parse(found.closed_at) : NaN;
+    const bill = found && (found.status === 'open'
+      || (Number.isFinite(closedMs) && Date.now() - closedMs <= SETTLED_BILL_WINDOW_MS)) ? found : null;
 
     const { data: shop } = await supabase.from('businesses')
       .select('name, country_code').eq('id', table.businessId).maybeSingle();

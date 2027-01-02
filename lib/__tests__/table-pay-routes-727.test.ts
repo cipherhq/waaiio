@@ -71,7 +71,7 @@ vi.mock('@/lib/shop/web-checkout-lines', async (orig) => ({
 vi.mock('@/lib/bot/business-hours', () => ({ isWithinBusinessHours: vi.fn(() => m.withinHours) }));
 
 import { POST as order } from '@/app/api/table/[token]/order/route';
-import { GET as bill } from '@/app/api/table/[token]/bill/route';
+import { GET as bill, SETTLED_BILL_WINDOW_MS } from '@/app/api/table/[token]/bill/route';
 import { GET as listCodes, POST as issueCode } from '@/app/api/table-codes/route';
 import { POST as accept } from '@/app/api/orders/[id]/table-accept/route';
 import { tableClosedNow, TABLE_CODE_GONE } from '@/lib/table-pay/server';
@@ -209,7 +209,8 @@ describe('POST /api/table/[token]/order', () => {
     const res = await sendOrder();
     expect(res.status).toBe(200);
     expect((await res.json()).orderId).toBe(ORDER);
-    expect(rpcCalls()[0].payload).toMatchObject({ p_user_id: null, p_order: {} });
+    // The repeat sends nothing from the request: no customer and an empty order; the database answers from the token.
+    expect(rpcCalls()[0].payload).toEqual({ p_table_token: CODE, p_token_id: TOKEN_ID, p_user_id: null, p_order: {} });
   });
 
   it('maps the database answers and errors to the guest\'s messages', async () => {
@@ -260,13 +261,32 @@ describe('GET /api/table/[token]/bill', () => {
     expect(await res.json()).toEqual({ tableName: 'Table 5', shopName: 'Shop', countryCode: 'NG', bill: null });
   });
 
-  it('with ?bill=<id>, reads that bill of this table instead of the open one', async () => {
+  it('with ?bill=<id>, reads that bill of this table and shop instead of the open one', async () => {
     liveTable(); premium();
     await read(`?bill=${BILL}`);
     const filters = m.calls.find(c => c.table === 'table_bills')!.filters;
     expect(filters).toContainEqual(['eq', 'id', BILL]);
     expect(filters).toContainEqual(['eq', 'seating_resource_id', SEAT]);
+    expect(filters).toContainEqual(['eq', 'business_id', 'biz-1']); // the code's own shop
     expect(filters).not.toContainEqual(['eq', 'status', 'open']);
+  });
+
+  it('with ?bill=<id>, shows a bill settled just now, but an older settled bill of the same table reads as no bill', async () => {
+    const settled = (minutesAgo: number) => ({ data: {
+      id: BILL, status: 'paid', total_amount: '300.00', paid_amount: '300.00', opened_at: 't0',
+      closed_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    }, error: null });
+    liveTable(); premium();
+    m.results['table_bills.select'] = settled(2);
+    const recent = await (await read(`?bill=${BILL}`)).json();
+    expect(recent.bill).toMatchObject({ id: BILL, status: 'paid', left: 0 });
+
+    m.calls = [];
+    m.results['table_bills.select'] = settled(SETTLED_BILL_WINDOW_MS / 60_000 + 1);
+    const old = await read(`?bill=${BILL}`);
+    expect(old.status).toBe(200);
+    expect(await old.json()).toEqual({ tableName: 'Table 5', shopName: 'Shop', countryCode: 'NG', bill: null });
+    expect(m.calls.some(c => c.table === 'orders')).toBe(false); // nothing of the old bill is read
   });
 });
 
@@ -364,7 +384,8 @@ describe('tableClosedNow (Q27 B; hours count only while auto-reply is on, Owner 
     m.results['whatsapp_config.select'] = { data: { auto_reply_enabled: false, business_hours: hours }, error: null };
     m.results['rpc.svc_table_order_place_727'] = { data: { order_id: ORDER, reference_code: 'WA-1', bill_id: BILL }, error: null };
     const res = await sendOrder({ expectedTotal: 200 });
-    expect(res.status).not.toBe(409);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ orderId: ORDER, referenceCode: 'WA-1', billId: BILL, tableName: 'Table 5' });
     expect(rpcCalls().some(c => c.op === 'svc_table_order_place_727')).toBe(true);
   });
 });
