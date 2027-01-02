@@ -18,12 +18,14 @@ const m = vi.hoisted(() => ({
   failRpc: false,
   inserts: [] as unknown[],
   onChange: null as null | (() => void),
+  businessId: 'biz-1',
+  holdRead: null as null | Promise<void>,
 }));
 
 const denied = { code: '42501', message: 'permission denied' };
 
 vi.mock('@/components/dashboard/DashboardProvider', () => ({
-  useBusiness: () => ({ id: 'biz-1', name: 'TestBiz', country_code: 'NG', subscription_tier: 'pro', metadata: {} }),
+  useBusiness: () => ({ id: m.businessId, name: 'TestBiz', country_code: 'NG', subscription_tier: 'pro', metadata: {} }),
   useRequireCapability: () => true,
 }));
 vi.mock('@/components/dashboard/PageHelp', () => ({ PageHelp: () => null }));
@@ -43,7 +45,8 @@ vi.mock('@/lib/supabase/client', () => ({
           return resolve({ data: null, error: null });
         },
       });
-      q.then = (resolve: (v: Result) => void) => {
+      q.then = async (resolve: (v: Result) => void) => {
+        if (m.holdRead) await m.holdRead;
         if (m.failRead.has(table)) return resolve({ data: null, error: denied, count: null });
         const rows = m.rows[table] || [];
         return resolve({ data: head ? null : rows, error: null, count: rows.length });
@@ -71,6 +74,8 @@ beforeEach(() => {
   m.failRpc = false;
   m.inserts = [];
   m.onChange = null;
+  m.businessId = 'biz-1';
+  m.holdRead = null;
   m.rows = {
     queue_entries: [{
       id: 'q1', business_id: 'biz-1', customer_phone: '2348000000001', customer_name: 'Ada', queue_number: 1,
@@ -155,6 +160,38 @@ describe('Queue page (#1715)', () => {
     expect(screen.queryByText('Add Walk-in Customer')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('after switching business, a failed read does not leave the previous business\'s queue', async () => {
+    const { rerender } = render(<QueuePage />);
+    expect(await screen.findByText('Ada')).toBeTruthy();
+    m.businessId = 'biz-2';
+    m.failRead.add('queue_entries');
+    await act(async () => { rerender(<QueuePage />); });
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
+    expect(screen.queryByText('Ada')).toBeNull();
+  });
+
+  it('Try again with nothing shown says Loading while it retries', async () => {
+    m.failRead.add('queue_entries');
+    render(<QueuePage />);
+    await screen.findByRole('alert');
+    let release!: () => void;
+    m.holdRead = new Promise<void>(r => { release = r; });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(screen.getByText('Loading...')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => { release(); });
+  });
+
+  it('closing and reopening the walk-in form clears an old error', async () => {
+    m.failInsert = true;
+    await openWalkInAndAdd();
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Walk-in' }));
+    expect(screen.getByText('Add Walk-in Customer')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });
 
 describe('Document Share page (#1715)', () => {
@@ -182,6 +219,17 @@ describe('Document Share page (#1715)', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); });
     expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
     expect(screen.getByText('Blood test result')).toBeTruthy();
+  });
+
+  it('after switching business, a failed read does not leave the previous business\'s documents', async () => {
+    const { rerender } = render(<DocumentSharePage />);
+    expect(await screen.findByText('Blood test result')).toBeTruthy();
+    m.businessId = 'biz-2';
+    m.failRead.add('customer_reports');
+    await act(async () => { rerender(<DocumentSharePage />); });
+    expect((await screen.findByRole('alert')).textContent).toContain('Failed to load');
+    expect(screen.queryByText('Blood test result')).toBeNull();
+    expect(screen.queryByText('No documents found.')).toBeNull();
   });
 
   it('no documents still says "No documents found"', async () => {

@@ -71,10 +71,17 @@ describeDb('Migration 725: queue_entries and customer_reports authenticated gran
       $$ LANGUAGE SQL STABLE;
       GRANT EXECUTE ON FUNCTION auth.uid(), auth.role() TO anon, authenticated, service_role;
 
-      -- businesses: the owner policies read it. Supabase grants authenticated SELECT
-      -- on it in every environment; this fixture does the same.
-      CREATE TABLE IF NOT EXISTS public.businesses (id UUID PRIMARY KEY, owner_id UUID, name TEXT NOT NULL DEFAULT 'Test');
+      -- auth.users and businesses: the CI template (security-acl-tests job) already
+      -- creates both (businesses.name NOT NULL, owner_id REFERENCES auth.users), so
+      -- these only fill in a bare database and the seeds below fit either.
+      -- The owner policies read businesses; Supabase grants authenticated SELECT on it.
+      CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid());
+      CREATE TABLE IF NOT EXISTS public.businesses (id UUID PRIMARY KEY, owner_id UUID REFERENCES auth.users(id), name TEXT NOT NULL);
       GRANT SELECT ON public.businesses TO authenticated;
+
+      -- This file's own tables are rebuilt on every run, so setup is re-runnable.
+      DROP FUNCTION IF EXISTS public.next_queue_number(uuid);
+      DROP TABLE IF EXISTS public.queue_entries, public.customer_reports;
 
       -- customer_reports: M018 + M116 columns, M018 policies.
       CREATE TABLE public.customer_reports (
@@ -130,7 +137,9 @@ describeDb('Migration 725: queue_entries and customer_reports authenticated gran
         SELECT COALESCE(MAX(queue_number), 0) + 1 FROM queue_entries WHERE business_id = biz_id AND queue_date = CURRENT_DATE;
       $$;
 
-      INSERT INTO businesses (id, owner_id) VALUES ('${BIZ_A}', '${OWNER_A}'), ('${BIZ_B}', '${OWNER_B}');
+      INSERT INTO auth.users (id) VALUES ('${OWNER_A}'), ('${OWNER_B}') ON CONFLICT (id) DO NOTHING;
+      INSERT INTO businesses (id, owner_id, name) VALUES ('${BIZ_A}', '${OWNER_A}', 'Clinic A'), ('${BIZ_B}', '${OWNER_B}', 'Clinic B')
+        ON CONFLICT (id) DO NOTHING;
       INSERT INTO queue_entries (business_id, customer_phone, queue_number, channel)
         VALUES ('${BIZ_A}', '2348000000001', 1, 'whatsapp'), ('${BIZ_B}', '2348000000009', 1, 'whatsapp');
       INSERT INTO customer_reports (id, business_id, customer_phone, title, file_path)
@@ -204,7 +213,9 @@ describeDb('Migration 725: queue_entries and customer_reports authenticated gran
   });
 
   it('documents: the owner deletes their own document, and another business\'s document is untouched', () => {
-    expect(as('authenticated', OWNER_A, `DELETE FROM customer_reports WHERE id = '${REPORT_B}' RETURNING id;`)).not.toContain(REPORT_B);
+    const deletedOther = as('authenticated', OWNER_A, `DELETE FROM customer_reports WHERE id = '${REPORT_B}' RETURNING id;`);
+    expect(deletedOther).not.toMatch(/ERROR/); // the statement runs; RLS simply hides the row
+    expect(deletedOther).not.toContain(REPORT_B);
     expect(sql(`SELECT count(*) FROM customer_reports WHERE id = '${REPORT_B}';`)).toBe('1');
     expect(as('authenticated', OWNER_A, `DELETE FROM customer_reports WHERE id = '${REPORT_A}' RETURNING id;`)).toContain(REPORT_A);
     expect(sql(`SELECT count(*) FROM customer_reports WHERE id = '${REPORT_A}';`)).toBe('0');

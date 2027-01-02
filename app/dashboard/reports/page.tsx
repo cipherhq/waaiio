@@ -46,6 +46,8 @@ export default function DocumentSharePage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   // Only the latest load may write state (uploads, sends and Try again all reload).
   const loadSeq = useRef(0);
+  // Which business the shown documents belong to (see fetchDocuments).
+  const loadedFor = useRef<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -73,13 +75,22 @@ export default function DocumentSharePage() {
       .order('created_at', { ascending: false });
     if (seq !== loadSeq.current) return;
     if (error) {
-      // Keep any documents already shown; a failed read is not an empty list (#1715).
+      // Keep this business's documents already shown; a failed read is not an empty
+      // list (#1715). After a business switch, never leave the previous one's documents.
+      if (loadedFor.current !== business.id) setDocuments([]);
       setLoadError('Failed to load');
     } else {
+      loadedFor.current = business.id;
       setLoadError(null);
       setDocuments((data as Document[]) || []);
     }
     setLoading(false);
+  }
+
+  function retryLoad() {
+    setLoadError(null);
+    if (documents.length === 0) setLoading(true);
+    fetchDocuments();
   }
 
   useEffect(() => { fetchDocuments(); }, [business.id]);
@@ -267,7 +278,7 @@ export default function DocumentSharePage() {
       </div>
 
       {loadError && (
-        <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={fetchDocuments} className="underline">Try again</button></p>
+        <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={retryLoad} className="underline">Try again</button></p>
       )}
 
       {/* Filters */}

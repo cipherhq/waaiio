@@ -52,6 +52,9 @@ export default function QueuePage() {
   // Realtime changes and Try again can start overlapping loads; only the latest
   // one may write state, so an older failure can't override a newer success.
   const loadSeq = useRef(0);
+  // Which business the shown entries belong to: after a business switch a failed
+  // read must not leave the previous business's queue on screen.
+  const loadedFor = useRef<string | null>(null);
 
   // Manual add form
   const [showAddForm, setShowAddForm] = useState(false);
@@ -84,14 +87,22 @@ export default function QueuePage() {
       .order('queue_number', { ascending: true });
     if (seq !== loadSeq.current) return;
     if (error) {
-      // Keep any entries already shown; a failed read is not an empty queue (#1715).
+      // Keep this business's entries already shown; a failed read is not an empty queue (#1715).
+      if (loadedFor.current !== business.id) setEntries([]);
       setLoadError('Failed to load');
     } else {
+      loadedFor.current = business.id;
       setLoadError(null);
       setEntries((data as QueueEntry[]) || []);
     }
     setLoading(false);
   }, [business.id, today]);
+
+  function retryLoad() {
+    setLoadError(null);
+    if (entries.length === 0) setLoading(true);
+    fetchEntries();
+  }
 
   // Request notification permission on mount
   useEffect(() => {
@@ -317,7 +328,7 @@ export default function QueuePage() {
             {pauseLoading ? '...' : isPaused ? 'Resume Queue' : 'Pause Queue'}
           </button>
           <button
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => { setShowAddForm(!showAddForm); setAddError(null); }}
             disabled={isPaused}
             className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
@@ -409,7 +420,7 @@ export default function QueuePage() {
       )}
 
       {loadError && (
-        <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={fetchEntries} className="underline">Try again</button></p>
+        <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={retryLoad} className="underline">Try again</button></p>
       )}
 
       {/* Queue Table */}
