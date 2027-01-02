@@ -52,6 +52,8 @@ interface BookingFormProps {
   services: ServiceInfo[];
   /** #1180: the business's pre-booking questions (public fields only). */
   preBookingQuestions?: PublicPreBookingQuestion[];
+  /** #1723 F16: the server-rendered "Questions" section, shown under the form (not on the confirmation screen). */
+  questions?: React.ReactNode;
 }
 
 /** #1180 F14: the questions that apply to this item, with the same rule the server uses. */
@@ -144,7 +146,7 @@ function StepIndicator({ currentStep }: { currentStep: number }) {
 
 // ── Main Component ──
 
-export default function BookingForm({ business, services, preBookingQuestions = [] }: BookingFormProps) {
+export default function BookingForm({ business, services, preBookingQuestions = [], questions }: BookingFormProps) {
   const [step, setStep] = useState(1);
   const [taxQuote, setTaxQuote] = useState<{ total: number; deposit: number; tax_snapshot: TaxSnapshot | null } | null>(null);
   const [selectedService, setSelectedService] = useState<ServiceInfo | null>(null);
@@ -833,6 +835,8 @@ export default function BookingForm({ business, services, preBookingQuestions = 
             </>)}
           </div>
         )}
+
+        {questions}
 
         {!business.whiteLabel && <PoweredByWaaiio />}
       </div>

@@ -130,6 +130,19 @@ function promptLogText(msg: PromptMessage): string {
   }
 }
 
+/**
+ * Which flow_type's overrides apply when the bot moves into a step. The flow editor saves a step's
+ * override under the flow the step belongs to (step-manifest), so the waitlist join and name steps,
+ * reached from a booking, read the 'waitlist' rows. waitlist_confirm keeps the primary flow's rows,
+ * as before: its prompt writes the waitlist entry, and a Custom or Skip override replaces the prompt,
+ * so switching its overrides on would confirm a customer who was never enrolled. Every other step
+ * found in another flow also keeps the primary flow's rows, as before.
+ */
+const WAITLIST_OVERRIDE_STEPS = new Set(['waitlist_join', 'waitlist_collect_name']);
+export function nextStepOverrideFlowType(primaryFlowType: string, nextFlowType: string, nextStepId: string): string {
+  return nextFlowType === 'waitlist' && WAITLIST_OVERRIDE_STEPS.has(nextStepId) ? nextFlowType : primaryFlowType;
+}
+
 export class FlowExecutor {
   private currentBusinessId: string | null = null;
   private sharedVoiceGuard?: (session: { id: string; business_id?: string | null; version: number }) => Promise<boolean>;
@@ -432,7 +445,9 @@ export class FlowExecutor {
       && (isBackWord || step.reshowAfterBack?.(ctx) === true);
 
     // Check if step should be skipped (override or programmatic)
-    const shouldSkip = override?.action === 'skip'
+    // A step may limit when a merchant's Skip applies (allowSkipOverride), on the reply turn as on the
+    // advance into it, so a reply typed at that step is never dropped by the Skip.
+    const shouldSkip = (override?.action === 'skip' && (!step.allowSkipOverride || await step.allowSkipOverride(ctx)))
       || (!reshownByBack && override?.action !== 'require' && step.skipIf && await step.skipIf(ctx));
     _fmark('skip_check');
 
@@ -1258,7 +1273,7 @@ export class FlowExecutor {
     let nextOverride: StepOverride | undefined;
     if (ctx.business && !ctx.orderCancellationTurn) {
       try {
-        const overrides = await loadOverrides(this.supabase, ctx.business.id, primaryFlowType);
+        const overrides = await loadOverrides(this.supabase, ctx.business.id, nextStepOverrideFlowType(primaryFlowType, nextFlowType, nextStepId));
         nextOverride = overrides.get(nextStepId);
       } catch (err) { logger.warn('[EXECUTOR] loadOverrides failed:', err); }
     }
@@ -1267,7 +1282,9 @@ export class FlowExecutor {
     // An opted-in step "back" went past is shown again, not skipped on its saved answer.
     const shownAgain = nextOverride?.action !== 'skip' && nextStep.reshowAfterBack?.(ctx) === true
       && this.takeBackPassedStep(session, nextStepId);
-    const shouldSkipNext = nextOverride?.action === 'skip'
+    const skipOverride = nextOverride?.action === 'skip'
+      && (!nextStep.allowSkipOverride || await nextStep.allowSkipOverride(ctx));
+    const shouldSkipNext = skipOverride
       || (!shownAgain && nextOverride?.action !== 'require' && nextStep.skipIf && await nextStep.skipIf(ctx));
 
     if (shouldSkipNext) {

@@ -47,7 +47,16 @@ export default function QueuePage() {
   const capReady = useRequireCapability('queue');
   const [entries, setEntries] = useState<QueueEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  // Realtime changes and Try again can start overlapping loads; only the latest
+  // one may write state, so an older failure can't override a newer success.
+  const loadSeq = useRef(0);
+  // Which business and day the shown entries belong to ("<business>:<date>"): after a
+  // business switch or a date change, the previous queue must never stay on screen.
+  const loadedFor = useRef<string | null>(null);
+  // The business and day the page last started loading, successful or not.
+  const requestedFor = useRef<string | null>(null);
 
   // Manual add form
   const [showAddForm, setShowAddForm] = useState(false);
@@ -55,6 +64,7 @@ export default function QueuePage() {
   const [addPhone, setAddPhone] = useState('');
   const [addPriority, setAddPriority] = useState<'normal' | 'vip' | 'urgent'>('normal');
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   // Queue settings from metadata
   const meta = (business.metadata || {}) as Record<string, unknown>;
@@ -69,16 +79,32 @@ export default function QueuePage() {
   const today = new Date().toISOString().split('T')[0];
 
   const fetchEntries = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const supabase = createClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('queue_entries')
       .select('*')
       .eq('business_id', business.id)
       .eq('queue_date', today)
       .order('queue_number', { ascending: true });
-    setEntries((data as QueueEntry[]) || []);
+    if (seq !== loadSeq.current) return;
+    if (error) {
+      // Keep this business's entries already shown; a failed read is not an empty queue (#1715).
+      if (loadedFor.current !== `${business.id}:${today}`) setEntries([]);
+      setLoadError('Failed to load');
+    } else {
+      loadedFor.current = `${business.id}:${today}`;
+      setLoadError(null);
+      setEntries((data as QueueEntry[]) || []);
+    }
     setLoading(false);
   }, [business.id, today]);
+
+  function retryLoad() {
+    setLoadError(null);
+    if (entries.length === 0) setLoading(true);
+    fetchEntries();
+  }
 
   // Request notification permission on mount
   useEffect(() => {
@@ -117,6 +143,15 @@ export default function QueuePage() {
   }, [entries, notifyStaff]);
 
   useEffect(() => {
+    // A different business or day: clear the old queue and show Loading until this one arrives.
+    const key = `${business.id}:${today}`;
+    if (requestedFor.current !== null && requestedFor.current !== key) {
+      setEntries([]);
+      setLoadError(null);
+      setAddError(null);
+      setLoading(true);
+    }
+    requestedFor.current = key;
     fetchEntries();
 
     // Realtime subscription
@@ -131,7 +166,7 @@ export default function QueuePage() {
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [business.id, fetchEntries]);
+  }, [business.id, today, fetchEntries]);
 
   async function togglePause() {
     setPauseLoading(true);
@@ -197,22 +232,27 @@ export default function QueuePage() {
   async function handleManualAdd() {
     if (!addPhone) return;
     setAdding(true);
+    setAddError(null);
+    // Owner wording (#1715, option A); the form stays open with what was typed.
+    const addFailed = () => setAddError('Failed to add walk-in. Please try again.');
     try {
       const supabase = createClient();
 
       // Get next queue number
-      const { data: nextNum } = await supabase.rpc('next_queue_number', { biz_id: business.id });
+      const { data: nextNum, error: numberError } = await supabase.rpc('next_queue_number', { biz_id: business.id });
+      if (numberError) { addFailed(); return; }
       const queueNumber = nextNum || 1;
 
       // Count waiting for estimate
-      const { count } = await supabase
+      const { count, error: countError } = await supabase
         .from('queue_entries')
         .select('id', { count: 'exact', head: true })
         .eq('business_id', business.id)
         .eq('queue_date', today)
         .in('status', ['waiting', 'serving']);
+      if (countError) { addFailed(); return; }
 
-      await supabase.from('queue_entries').insert({
+      const { error: insertError } = await supabase.from('queue_entries').insert({
         business_id: business.id,
         customer_phone: addPhone,
         customer_name: addName || null,
@@ -221,6 +261,7 @@ export default function QueuePage() {
         channel: 'web',
         priority_level: addPriority,
       });
+      if (insertError) { addFailed(); return; }
 
       setAddName('');
       setAddPhone('');
@@ -298,7 +339,7 @@ export default function QueuePage() {
             {pauseLoading ? '...' : isPaused ? 'Resume Queue' : 'Pause Queue'}
           </button>
           <button
-            onClick={() => setShowAddForm(!showAddForm)}
+            onClick={() => { if (showAddForm) setAddError(null); setShowAddForm(!showAddForm); }}
             disabled={isPaused}
             className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >
@@ -348,6 +389,9 @@ export default function QueuePage() {
       </div>
 
       {/* Manual Add Form */}
+      {addError && (
+        <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{addError}</p>
+      )}
       {showAddForm && (
         <div className="mt-4 rounded-xl border border-gray-200 bg-white p-4">
           <h3 className="text-sm font-semibold text-gray-900">Add Walk-in Customer</h3>
@@ -386,6 +430,10 @@ export default function QueuePage() {
         </div>
       )}
 
+      {loadError && (
+        <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={retryLoad} className="underline">Try again</button></p>
+      )}
+
       {/* Queue Table */}
       <div className="mt-6 overflow-x-auto rounded-xl border border-gray-200 bg-white">
         <table className="w-full text-left text-sm">
@@ -406,7 +454,7 @@ export default function QueuePage() {
             {loading ? (
               <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">Loading...</td></tr>
             ) : entries.length === 0 ? (
-              <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">No queue entries today.</td></tr>
+              loadError ? null : <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-400">No queue entries today.</td></tr>
             ) : sortedEntries.map(e => (
               <tr key={e.id} className={`hover:bg-gray-50/50 ${e.status === 'serving' ? 'bg-brand-50/30' : ''}`}>
                 <td className="px-4 py-3 font-bold text-gray-900">{e.queue_number}</td>

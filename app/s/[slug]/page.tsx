@@ -11,6 +11,8 @@ import CategoryPills from './CategoryPills';
 import { CartFloatingButton, CartTopBarButton, ShopCardCartAction, type CartProduct } from './web-cart-ui';
 import { loadWebShopConfig } from '@/lib/shop/web-shop-config';
 import type { WebShopConfig } from '@/lib/shop/web-shop-types';
+import { loadPublicFaqs, type PublicFaq } from '@/lib/shop/public-faqs';
+import ShopQuestions from '@/components/storefront/ShopQuestions';
 
 /**
  * Web shop (#1201): shop page with ISR. Step 2 adds a cart for shops that can take orders online
@@ -29,7 +31,7 @@ const SHOP_OFF_MESSAGE = 'This shop is currently accepting orders on WhatsApp on
 const SHOP_OFF_BUTTON = 'Order on WhatsApp';
 
 type ShopPage =
-  | { kind: 'ok'; business: PublicShopBusiness; shop: ShopResult & { kind: 'ok' }; webConfig: WebShopConfig | null }
+  | { kind: 'ok'; business: PublicShopBusiness; shop: ShopResult & { kind: 'ok' }; webConfig: WebShopConfig | null; faqs: PublicFaq[] }
   | { kind: 'off'; business: PublicShopBusiness; orderUrl: string }
   | null;
 
@@ -42,8 +44,12 @@ const loadShopPage = cache(async (slug: string): Promise<ShopPage> => {
     // Merchant turned the storefront off: WhatsApp-only landing, not "Not Found" (#1557 F3).
     if (shop.kind === 'off') return { kind: 'off', business, orderUrl: shop.orderUrl };
     if (shop.kind !== 'ok') return null;
-    const webConfig = await loadWebShopConfig(service, business, slug, shop.orderUrl);
-    return { kind: 'ok', business, shop, webConfig };
+    // FAQs (#1723 F1, F5): only for a shop page that renders; a failed read is an empty list, never "Not Found".
+    const [webConfig, faqs] = await Promise.all([
+      loadWebShopConfig(service, business, slug, shop.orderUrl),
+      loadPublicFaqs(service, business.id),
+    ]);
+    return { kind: 'ok', business, shop, webConfig, faqs };
   } catch {
     return null;
   }
@@ -122,7 +128,7 @@ export default async function PublicShopPage({ params }: PageProps) {
     );
   }
 
-  const { business, shop, webConfig } = page;
+  const { business, shop, webConfig, faqs } = page;
   const products = shop.sections.flatMap(s => s.products);
   const url = publicShopUrl(slug);
   const pills = shop.sections.map((s, i) => ({ id: `section-${i + 1}`, title: s.title }));
@@ -192,6 +198,8 @@ export default async function PublicShopPage({ params }: PageProps) {
           </main>
         </>
       )}
+
+      <ShopQuestions faqs={faqs} tone="adaptive" className="mx-auto max-w-[1100px] px-4 pb-10 pt-4" />
 
       {webConfig && <CartFloatingButton config={webConfig} />}
     </PageShell>
