@@ -26,7 +26,7 @@
   - Tests:
     - New: `lib/__tests__/waaiio-pay-table-ordering-727-db.test.ts` (12, real PostgreSQL, its own CI step) and `lib/__tests__/table-pay-routes-727.test.ts` (15).
     - Updated: `lib/__tests__/customer-delete-order-fields.test.ts`.
-    - The rollback chains in the 565, 595, 606, 721 and 723 tests, in `scripts/ci-verify-m606-pay-on-delivery-stage-1.sh` and in the M640/M644 CI steps now roll M727 back first and reapply it last.
+    - The rollback chains in the 565, 595, 606, 671, 721 and 723 tests, in `scripts/ci-verify-m606-pay-on-delivery-stage-1.sh` and in the M640/M644 CI steps now roll M727 back first and reapply it last.
 - **What it affects:** nothing live until slice 2b links the pages. Ordinary web checkout, web order cancel, stale-order cleanup and order payment start behave exactly as before for every order that is not on a table bill, and the DB test checks each one.
 - **What could break:**
   - Any later migration that rewrites one of the four functions above must roll M727 back first and reapply it last (the migration header says so).
