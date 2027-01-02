@@ -12,6 +12,9 @@ const url=process.env.TITAN_DVA_671_TEST_DATABASE_URL;
 if (!url || !['127.0.0.1','localhost'].includes(new URL(url).hostname) || new URL(url).pathname!=='/waaiio_titan_dva_671_test') throw Error('Dedicated disposable M671 PG17 required');
 const migration=readFileSync('supabase/migrations/671_titan_dva_fee_held_recovery.sql','utf8');
 const rollback=readFileSync('docs/ops/671-titan-dva-fee-held-recovery-rollback.sql','utf8');
+// M727 (#1757) rewrote svc_dva_admit_order_payment_dispatch in place: roll it back before M671 and reapply it after.
+const m727=readFileSync('supabase/migrations/727_waaiio_pay_table_ordering.sql','utf8');
+const m727Rollback=readFileSync('docs/ops/727-waaiio-pay-table-ordering-rollback.sql','utf8');
 const integration=67101, evidence='a'.repeat(64), acceptance='b'.repeat(64), reason='Synthetic staging acceptance';
 let db: Client, serial=671200;
 const rows=async(sql:string,args:unknown[]=[]) => (await db.query(sql,args)).rows;
@@ -186,8 +189,11 @@ describe('M671 fee readiness, exact review and controlled sandbox recovery',()=>
       }
       expect(await value("SELECT has_function_privilege($1,'private.dva_held_context_671(uuid,uuid,uuid,bigint,text,uuid)','EXECUTE') r",[role])).toBe(false);
     }
+    const hasM727=await value("SELECT to_regprocedure('private.table_order_place_727(text,uuid,uuid,jsonb)') IS NOT NULL r");
+    if(hasM727) await db.query(m727Rollback);
     await db.query(rollback);expect(await value("SELECT to_regclass('private.dva_held_recovery_grants_671') IS NULL r")).toBe(true);
     await db.query(migration);
+    if(hasM727) await db.query(m727);
   });
   it('rejects positive setup under v0, retains original existing account lookup and withdrawal boundaries',()=>scenario(async()=>{
     const a=await admin(),s=await shop();await config(false);

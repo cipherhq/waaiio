@@ -12,6 +12,9 @@
  *   phone and email from this shop's Scan to Pay payments through M722's
  *   svc_erase_scan_to_pay_contacts. The function itself is proven on real PostgreSQL
  *   in scan-to-pay-contact-erase-722-db.test.ts.
+ * - #1757 (M727): it also clears the first name shown on a table bill
+ *   (table_orderer_first_name); the guard that allows this is proven in
+ *   waaiio-pay-table-ordering-727-db.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
@@ -90,6 +93,7 @@ describe('customer delete clears order contact fields (item 42)', () => {
     expect(call.op).toBe('update');
     expect(call.payload).toEqual({
       delivery_phone: null, delivery_address: null, pickup_address: null, dropoff_address: null, notes: null,
+      table_orderer_first_name: null,
     });
     // Money, status, items, custom order answers and package fields are never written.
     for (const kept of ['total_amount', 'platform_fee', 'status', 'custom_order_data', 'package_description', 'package_photo_url', 'user_id']) {

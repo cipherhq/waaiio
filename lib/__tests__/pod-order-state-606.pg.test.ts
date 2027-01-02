@@ -349,7 +349,9 @@ describe('M606 catalog', () => {
     // M640 later restates the M606 payment authorities. Prove the historical
     // idempotence on its own predecessor, then restore today's exact catalog.
     expect((await q('SELECT NOT EXISTS(SELECT 1 FROM public.web_order_tenders) AS empty'))[0].empty).toBe(true);
-    // M723 first: it rewrote cancel_stale_order_atomic in place after M640 (newest first), and is reapplied last.
+    // M727 first: it rewrote cancel_order_immediate in place after M640 and builds on M723; it is reapplied last.
+    await q(readFileSync('docs/ops/727-waaiio-pay-table-ordering-rollback.sql', 'utf8'));
+    // M723 next: it rewrote cancel_stale_order_atomic in place after M640 (newest first), and is reapplied after M651.
     await q(readFileSync('docs/ops/723-waaiio-pay-table-bills-rollback.sql', 'utf8'));
     // M711's rollback next: M651's grants EXECUTE on an overload M711 drops (#1608@r6 S3.1c).
     await q(readFileSync('docs/ops/711-customer-fee-web-shop-card-rollback.sql', 'utf8'));
@@ -368,6 +370,7 @@ describe('M606 catalog', () => {
     await q(readFileSync('supabase/migrations/650_web_bank_proof_maintenance.sql', 'utf8'));
     await q(readFileSync('supabase/migrations/651_web_bank_provider_credential_fence.sql', 'utf8'));
     await q(readFileSync('supabase/migrations/723_waaiio_pay_table_bills.sql', 'utf8'));
+    await q(readFileSync('supabase/migrations/727_waaiio_pay_table_ordering.sql', 'utf8'));
     expect(await q(fn)).toEqual(fullHead);
     expect((await q(`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.orders'::regclass AND tgname LIKE '%606' ORDER BY 1`)).map(r => r.tgname))
       .toEqual(['orders_pod_fields_guard_606', 'orders_pod_status_guard_606']);

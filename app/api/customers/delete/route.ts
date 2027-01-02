@@ -144,6 +144,9 @@ export async function POST(request: NextRequest) {
         pickup_address: null,
         dropoff_address: null,
         notes: null,
+        // Waaiio Pay (#1757, M727): the first name shown on a table bill. M727's guard lets the
+        // server clear it on a finished order only.
+        table_orderer_first_name: null,
       })
       .eq('business_id', businessId)
       .in('delivery_phone', orderPhones)

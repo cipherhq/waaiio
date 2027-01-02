@@ -31,6 +31,9 @@ const M721 = join(ROOT, 'supabase/migrations/721_scan_to_pay_merchant_alert.sql'
 // M723 (Waaiio Pay) later rewrites capture_merchant_notification in place: roll it back first, reapply it last.
 const M723 = join(ROOT, 'supabase/migrations/723_waaiio_pay_table_bills.sql');
 const M723_ROLLBACK = join(ROOT, 'docs/ops/723-waaiio-pay-table-bills-rollback.sql');
+// M727 (Waaiio Pay slice 2a) builds on M723's tables and columns: roll it back before M723, reapply it after.
+const M727 = join(ROOT, 'supabase/migrations/727_waaiio_pay_table_ordering.sql');
+const M727_ROLLBACK = join(ROOT, 'docs/ops/727-waaiio-pay-table-ordering-rollback.sql');
 const ROLLBACK = join(ROOT, 'docs/ops/721-scan-to-pay-merchant-alert-rollback.sql');
 
 function psql(sql: string): string {
@@ -181,6 +184,8 @@ describe('M721 Scan to Pay shop alert (real PostgreSQL)', () => {
   it('rollback restores the M511 body exactly (no Scan to Pay alert); re-applying M721 restores the M721 body', () => {
     const headMd5 = bodyMd5();
     const hasM723 = psql(`SELECT to_regclass('public.table_bills') IS NOT NULL;`) === 't';
+    const hasM727 = psql(`SELECT to_regprocedure('private.table_order_place_727(text,uuid,uuid,jsonb)') IS NOT NULL;`) === 't';
+    if (hasM727) psqlFile(M727_ROLLBACK);
     if (hasM723) psqlFile(M723_ROLLBACK);
     try {
       const m721Md5 = bodyMd5();
@@ -197,9 +202,10 @@ describe('M721 Scan to Pay shop alert (real PostgreSQL)', () => {
       finalize(after);
       expect(rows(`source_id='${after}'`)).toHaveLength(2);
     } finally {
-      // Restore the head even when an assertion above fails: M721 first (idempotent), then M723.
+      // Restore the head even when an assertion above fails: M721 first (idempotent), then M723, then M727.
       psqlFile(M721);
       if (hasM723) psqlFile(M723);
+      if (hasM727) psqlFile(M727);
     }
     expect(bodyMd5()).toBe(headMd5);
   });
