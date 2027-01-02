@@ -7,6 +7,7 @@ import { logger } from '@/lib/logger';
 import { sendOrEmail, findCustomerEmail } from '@/lib/channels/send-or-email';
 import { businessNotificationEmail } from '@/lib/email/templates';
 import { loadPlatformSettings } from '@/lib/platformSettings';
+import { signRequestTemplateName } from '@/lib/channels/sign-template';
 
 function generateToken(): string {
   const tokenBytes = new Uint8Array(24);
@@ -47,10 +48,11 @@ async function sendWhatsAppMessage(
     if (resolved.sender.sendTemplate && templateParams) {
       try {
         // Template body: {{1}}=signer name, {{2}}=business name, {{3}}=document title
-        // Template button URL: https://waaiio.com/sign/{{1}} — needs token
+        // Template button URL: <site>/sign/{{1}} — needs token. On staging, the staging copy
+        // of the template (button on the staging site) once it is approved (#1719).
         const result = await resolved.sender.sendTemplate({
           to: cleanPhone,
-          templateName: CONTRACT_TEMPLATE_NAME,
+          templateName: await signRequestTemplateName(resolved.cloud, CONTRACT_TEMPLATE_NAME),
           templateParams: [
             templateParams.signerName || 'there',
             templateParams.businessName,

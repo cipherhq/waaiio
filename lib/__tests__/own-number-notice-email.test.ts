@@ -11,7 +11,7 @@ vi.mock('@/lib/logger', () => ({ logger: { warn: m.log, error: m.log, info: m.lo
 vi.mock('@/lib/email/client', () => ({ sendEmail: m.send }));
 vi.mock('@/lib/supabase/service', () => ({ createServiceClient: () => {
   const chain: Record<string, unknown> = {};
-  for (const k of ['select', 'eq', 'neq', 'lt', 'gt', 'lte', 'gte', 'in', 'not', 'order', 'update', 'delete']) chain[k] = () => chain;
+  for (const k of ['select', 'eq', 'neq', 'lt', 'gt', 'lte', 'gte', 'in', 'not', 'order', 'update', 'delete', 'or', 'range']) chain[k] = () => chain;
   chain.limit = () => m.owners();
   chain.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
   // The clean-up and the retried emails (own-number-connect-routes-db.test.ts) find nothing here.
