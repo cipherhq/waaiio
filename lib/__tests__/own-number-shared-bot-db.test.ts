@@ -1765,6 +1765,16 @@ describe('#1790: a live chat the shared number cannot select', () => {
     expect(await one<string>('SELECT bot_session_id::text FROM chat_conversations WHERE business_id = $1', [shop.id])).toBe(old);
   });
 
+  it('holding an unfinished cart: it is kept as it was, and the customer gets the guidance reply, as before', async () => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code); // the shared number's selection is another shop
+    const cart = [{ product_id: randomUUID(), name: 'Jollof', price: 1000, quantity: 2, variant: null, variant_label: null }];
+    const old = await unstamped(shop, from, { cart });
+    const out = await text(SHARED, from, shop.code);
+    expect(texts(out)).toEqual([LOOP]);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: { cart } }]);
+  });
+
   it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before gets the guidance, not silence', async () => {
     const shop = await makeShop(), other = await makeShop(), from = customer();
     await text(SHARED, from, other.code); // the shared number's selection is another shop

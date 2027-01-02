@@ -3401,8 +3401,13 @@ export class BotService {
                 .eq('bot_session_id', existingBiz.id).in('status', ['open', 'pending']);
               return !error && count === 0;
             };
+            // An unfinished cart (the ordering flow's session_data.cart, an array of items) is kept too:
+            // it is the one money-in-progress state held only in the session, so that row gets the
+            // guidance reply, as before.
+            const cartInProgress = Array.isArray(existingBiz.session_data?.cart) && (existingBiz.session_data.cart as unknown[]).length > 0;
             const unbindableShared = existingLive && !!sharedConversation
               && existingBiz.session_data?._inbound_channel_id == null
+              && !cartInProgress
               && await sessionHasNoLinkedWork(this.supabase, existingBiz.id, businessId, from)
               && await noOpenStaffChat();
             if (existingLive && !unbindableShared) {
