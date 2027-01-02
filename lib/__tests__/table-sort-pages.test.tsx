@@ -30,7 +30,7 @@ vi.mock('@/lib/supabase/client', () => ({
       const calls: Call[] = [{ method: 'from', args: [table] }];
       state.queries.push(calls);
       const chain: Record<string, (...args: any[]) => any> = {};
-      for (const method of ['select', 'eq', 'is', 'not', 'ilike', 'or', 'order', 'range']) {
+      for (const method of ['select', 'eq', 'is', 'in', 'not', 'ilike', 'or', 'order', 'range']) {
         chain[method] = (...args: unknown[]) => { calls.push({ method, args }); return chain; };
       }
       chain.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
@@ -133,6 +133,9 @@ describe('dashboard Tickets client-side sorting', () => {
 
 describe('dashboard Growth Contacts server-side sorting', () => {
   beforeEach(() => {
+    // #1776: the Contacts page also reads consents and opt-outs (none here).
+    state.fixtures.customer_consents = { data: [], count: 0 };
+    state.fixtures.messaging_opt_outs = { data: [], count: 0 };
     state.fixtures.growth_contacts = { count: 60, data: [{
       id: 'c1', first_name: 'Ada', last_name: 'Obi', phone: '+2348000000000', email: 'ada@example.test',
       tags: [], has_consent: true, opted_out: false, created_at: '2026-01-01T00:00:00Z',
@@ -144,7 +147,8 @@ describe('dashboard Growth Contacts server-side sorting', () => {
   it('orders on the server by whitelisted columns and leaves masked/derived columns unsortable', async () => {
     render(<GrowthContactsPage />);
     await screen.findAllByText('ada@example.test');
-    expect(contactOrders()).toEqual([['created_at', { ascending: false }]]);
+    // #1776: every page of contacts is read, so the default order also ends with id for a stable page split.
+    expect(contactOrders()).toEqual([['created_at', { ascending: false }], ['id', { ascending: false }]]);
 
     fireEvent.click(within(screen.getByRole('columnheader', { name: /Name/ })).getByRole('button'));
     await waitFor(() => expect(contactOrders()).toEqual([

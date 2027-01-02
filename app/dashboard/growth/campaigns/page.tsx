@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
@@ -10,18 +10,27 @@ import { SortableTh } from '@/components/dashboard/SortableTh';
 import { sortTime, useTableSort } from '@/lib/table-sort';
 import { useOwnNumberInUseState } from '@/hooks/useOwnNumberInUse';
 import { getBalance } from '@/lib/growth/credit-service';
+import { readAllPages } from '@/lib/growth/contact-consent-state';
 
 interface Campaign {
   id: string;
   name: string;
   type: string;
   status: string;
+  // Recipients is growth_campaigns.total_recipients; Sent, Delivered and Converted are counted
+  // from growth_campaign_recipients (#1776: the old *_count columns never existed).
   recipient_count: number;
   sent_count: number;
   delivered_count: number;
   converted_count: number;
   created_at: string;
 }
+
+/**
+ * Owner decision 2027-01-02 (#1776): Create Campaign and Send stay hidden until real sending is
+ * built (it spends credits and needs requirements; follow-up issue). Only the UI is hidden.
+ */
+const CAMPAIGN_SENDING_BUILT = false;
 
 type CampaignType = 'sms_invite' | 'whatsapp_template';
 type TargetFilter = 'all' | 'has_consent' | 'custom';
@@ -61,8 +70,12 @@ function GrowthCampaigns() {
 
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [creditsAvailable, setCreditsAvailable] = useState(0);
+  // A failed credits read shows an error in place of the figure, never a stale or zero value.
+  const [creditsError, setCreditsError] = useState(false);
+  const loadSeq = useRef(0);
 
   // Form state
   const [formName, setFormName] = useState('');
@@ -74,19 +87,57 @@ function GrowthCampaigns() {
   const [recipientEstimate, setRecipientEstimate] = useState(0);
 
   const loadCampaigns = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
-    const [campaignRes, creditsRes] = await Promise.all([
-      supabase
-        .from('growth_campaigns')
-        .select('id, name, type, status, recipient_count, sent_count, delivered_count, converted_count, created_at')
-        .eq('business_id', business.id)
-        .order('created_at', { ascending: false }),
+    const [listRes, creditsRes] = await Promise.all([
+      (async () => {
+        const { data, error } = await supabase
+          .from('growth_campaigns')
+          .select('id, name, type, status, total_recipients, created_at')
+          .eq('business_id', business.id)
+          .order('created_at', { ascending: false });
+        if (error) throw error;
+        const rows = (data || []) as Array<{ id: string; name: string; type: string; status: string; total_recipients: number | null; created_at: string }>;
+        const ids = rows.map(r => r.id);
+        const recipients = ids.length === 0 ? [] : await readAllPages<{ id: string; campaign_id: string; sent_at: string | null; delivered_at: string | null; converted_at: string | null }>(() => supabase
+          .from('growth_campaign_recipients')
+          .select('id, campaign_id, sent_at, delivered_at, converted_at')
+          .in('campaign_id', ids)
+          .order('id', { ascending: true }));
+        // One pass over the recipients, counted per campaign.
+        const counts = new Map<string, { sent: number; delivered: number; converted: number }>();
+        for (const x of recipients) {
+          const c = counts.get(x.campaign_id) ?? { sent: 0, delivered: 0, converted: 0 };
+          if (x.sent_at) c.sent++;
+          if (x.delivered_at) c.delivered++;
+          if (x.converted_at) c.converted++;
+          counts.set(x.campaign_id, c);
+        }
+        return rows.map(r => {
+          const c = counts.get(r.id);
+          return {
+            id: r.id, name: r.name, type: r.type, status: r.status, created_at: r.created_at,
+            recipient_count: r.total_recipients ?? 0,
+            sent_count: c?.sent ?? 0,
+            delivered_count: c?.delivered ?? 0,
+            converted_count: c?.converted ?? 0,
+          } as Campaign;
+        });
+      })().then(rows => ({ rows }), () => null),
       // growth_credits has no balance column (#1720): available credits are
       // unexpired remaining minus campaign reservations, as getBalance computes.
       getBalance(supabase, business.id).then(b => b.available, () => null),
     ]);
-    setCampaigns((campaignRes.data as Campaign[]) || []);
+    if (seq !== loadSeq.current) return;
+    if (listRes) {
+      setCampaigns(listRes.rows);
+      setLoadError(null);
+    } else {
+      setCampaigns([]);
+      setLoadError('Failed to load');
+    }
     if (creditsRes !== null) setCreditsAvailable(creditsRes);
+    setCreditsError(creditsRes === null);
     setLoading(false);
   }, [business.id, supabase]);
 
@@ -193,19 +244,21 @@ function GrowthCampaigns() {
       <div className="mb-4 flex items-center justify-between rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-3">
         <div>
           <span className="text-sm text-gray-500 dark:text-gray-400">Credits Available: </span>
-          <span className="text-sm font-semibold text-gray-900 dark:text-white">{creditsAvailable}</span>
+          {creditsError
+            ? <span role="alert" className="text-sm font-semibold text-red-700 dark:text-red-300">Failed to load</span>
+            : <span className="text-sm font-semibold text-gray-900 dark:text-white">{creditsAvailable}</span>}
         </div>
-        <button
+        {CAMPAIGN_SENDING_BUILT && <button
           type="button"
           onClick={() => setShowForm(!showForm)}
           className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 transition-colors"
         >
           {showForm ? 'Cancel' : 'Create Campaign'}
-        </button>
+        </button>}
       </div>
 
       {/* Create campaign form */}
-      {showForm && (
+      {CAMPAIGN_SENDING_BUILT && showForm && (
         <form
           onSubmit={handleCreateCampaign}
           className="mb-6 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 p-5"
@@ -299,19 +352,27 @@ function GrowthCampaigns() {
         </div>
       )}
 
-      {/* Empty state */}
-      {!loading && campaigns.length === 0 && !showForm && (
-        <EmptyState
-          icon={'\uD83D\uDCE2'}
-          title="No campaigns yet"
-          description="Create your first campaign to reach your contacts"
-          actionLabel="Create Campaign"
-          onAction={() => setShowForm(true)}
-        />
+      {!loading && loadError && (
+        <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button type="button" onClick={loadCampaigns} className="underline">Try again</button></p>
+      )}
+
+      {/* Empty state. While creating is hidden (#1776) it has no create prompt or button. */}
+      {!loading && !loadError && campaigns.length === 0 && !showForm && (
+        CAMPAIGN_SENDING_BUILT ? (
+          <EmptyState
+            icon={'\uD83D\uDCE2'}
+            title="No campaigns yet"
+            description="Create your first campaign to reach your contacts"
+            actionLabel="Create Campaign"
+            onAction={() => setShowForm(true)}
+          />
+        ) : (
+          <EmptyState icon={'\uD83D\uDCE2'} title="No campaigns yet" description="" />
+        )
       )}
 
       {/* Campaigns list */}
-      {!loading && campaigns.length > 0 && (
+      {!loading && !loadError && campaigns.length > 0 && (
         <>
           {/* Desktop table */}
           <div className="hidden sm:block overflow-hidden rounded-xl border border-gray-200 dark:border-gray-700">
@@ -359,7 +420,7 @@ function GrowthCampaigns() {
                       {formatDate(campaign.created_at)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm">
-                      {campaign.status === 'draft' && (
+                      {CAMPAIGN_SENDING_BUILT && campaign.status === 'draft' && (
                         <button
                           type="button"
                           disabled={!hasEnoughCredits}
@@ -413,7 +474,7 @@ function GrowthCampaigns() {
                 </div>
                 <div className="mt-3 flex items-center justify-between">
                   <span className="text-xs text-gray-400">{formatDate(campaign.created_at)}</span>
-                  {campaign.status === 'draft' && (
+                  {CAMPAIGN_SENDING_BUILT && campaign.status === 'draft' && (
                     <button
                       type="button"
                       disabled={!hasEnoughCredits}
