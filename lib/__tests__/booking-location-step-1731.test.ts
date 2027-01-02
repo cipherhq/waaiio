@@ -24,7 +24,8 @@ const SLOT_RPC = 'book_slot_authoritative_604';
 type Loc = typeof ISLAND;
 
 /** Chainable mock: business_locations answers from `locations` (filtered by id), the booking function accepts. */
-function mockDb(locations: Loc[]) {
+function mockDb(locations: Loc[], opts: { locationsReadFails?: boolean } = {}) {
+  const failing = (table: string) => opts.locationsReadFails === true && table === 'business_locations';
   const from = vi.fn((table: string) => {
     const ops: Array<[string, ...unknown[]]> = [];
     const chain: Record<string, unknown> = {};
@@ -46,6 +47,7 @@ function mockDb(locations: Loc[]) {
     // #1792: the deposit step reads the booked service's own row
     chain.maybeSingle = vi.fn(async () => ({ data: table === 'business_locations' ? (rows()[0] ?? null) : table === 'services' ? { is_class: false, price_is_variable: false } : null, error: null }));
     chain.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
+      if (failing(table)) return Promise.resolve({ data: null, error: { message: 'read failed' }, count: null }).then(resolve, reject);
       const data = rows();
       return Promise.resolve({ data, error: null, count: data.length }).then(resolve, reject);
     };
@@ -167,6 +169,13 @@ describe('#1731 select_location — asked only with 2+ active locations', () => 
     expect(list.items.map(i => i.postbackText)).toEqual([ISLAND.id, MAINLAND.id]);
   });
 
+  it('the location count fails: not skipped, no location stored (#1787 review)', async () => {
+    const { location } = await steps();
+    const ctx = ctxFor(mockDb([ISLAND, MAINLAND], { locationsReadFails: true }));
+    expect(await location.skipIf!(ctx)).toBe(false);
+    expect(ctx.session.session_data.location_id).toBeUndefined();
+  });
+
   it('tapping a location stores it', async () => {
     const { location } = await steps();
     const ctx = ctxFor(mockDb([ISLAND, MAINLAND]));
@@ -176,9 +185,9 @@ describe('#1731 select_location — asked only with 2+ active locations', () => 
 });
 
 describe('#1731 entry through the FlowExecutor', () => {
-  async function enter(locations: Loc[]) {
+  async function enter(locations: Loc[], opts: { locationsReadFails?: boolean } = {}) {
     const { FlowExecutor } = await import('@/lib/bot/flows/executor');
-    const db = mockDb(locations);
+    const db = mockDb(locations, opts);
     const sent: PromptMessage[][] = [];
     const sender = {
       sendText: vi.fn(async () => ({ success: true })),
@@ -214,6 +223,15 @@ describe('#1731 entry through the FlowExecutor', () => {
     expect(s.current_step).not.toBe('select_location');
     expect(s.session_data).not.toHaveProperty('location_id');
     expect(locationLists(sender)).toHaveLength(0);
+  });
+
+  it('the location lookup fails: the flow stays on the location step with no location, and says something went wrong (#1787 review)', async () => {
+    const { s, sender } = await enter([ISLAND, MAINLAND], { locationsReadFails: true });
+    expect(s.current_step).toBe('select_location');
+    expect(s.session_data).not.toHaveProperty('location_id');
+    const texts = (sender.sendText.mock.calls as unknown as Array<[{ text: string }]>).map(([m]) => m.text);
+    expect(texts.some(t => /went wrong/i.test(t))).toBe(true);
+    expect(texts.some(t => /no locations/i.test(t))).toBe(false);
   });
 
   it('two locations: the customer is asked which location, first', async () => {

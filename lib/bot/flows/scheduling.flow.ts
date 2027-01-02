@@ -772,11 +772,13 @@ export const schedulingFlow: FlowDefinition = {
         if (!ctx.business) return true;
         // Already selected via NL or previous step
         if (ctx.session.session_data.location_id) return true;
-        const { count } = await ctx.supabase
+        const { count, error: countError } = await ctx.supabase
           .from('business_locations')
           .select('id', { count: 'exact', head: true })
           .eq('business_id', ctx.business.id)
           .eq('is_active', true);
+        // A failed count is not "no branches": show the step instead of skipping it without a branch (#1787 review)
+        if (countError) return false;
         if (!count || count <= 1) {
           // If exactly 1 location, auto-select it
           if (count === 1) {
@@ -796,7 +798,7 @@ export const schedulingFlow: FlowDefinition = {
         return false;
       },
       async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
-        const { data: locations } = await ctx.supabase
+        const { data: locations, error: locationsError } = await ctx.supabase
           .from('business_locations')
           .select('id, name, address')
           .eq('business_id', ctx.business!.id)
@@ -806,6 +808,8 @@ export const schedulingFlow: FlowDefinition = {
           .order('name', { ascending: true })
           .order('id', { ascending: true });
 
+        // A failed read is not "no locations": say something went wrong; the step stays, so a reply retries it
+        if (locationsError) return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'error.generic') }];
         if (!locations || locations.length === 0) {
           return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'booking.no_locations') }];
         }
@@ -4680,6 +4684,11 @@ export const schedulingFlow: FlowDefinition = {
           return { valid: true, data: { _join_waitlist: true } };
         }
         if (input === 'cancel_booking' || input === 'go_back') {
+          // #1779 (Owner 2027-01-01): "No thanks" on the class-full waitlist offer comes here with no booking made.
+          // Straight to the business menu, with no "Booking cancelled" line: nothing was booked.
+          if (input === 'go_back' && !ctx.session.session_data.booking_id) {
+            return { valid: true, data: { _action: 'cancel' } };
+          }
           // Cancel only if booking is still pending/unpaid — CAS-style guard
           // prevents overwriting a booking that Payment Authority already confirmed.
           const d = ctx.session.session_data;

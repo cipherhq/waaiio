@@ -134,3 +134,30 @@ describe('create_booking "class full" offer', () => {
     expect(await create.next(ctx)).not.toBe('waitlist_join');
   });
 });
+
+describe('#1779 "No thanks" on the class-full offer (Owner 2027-01-01)', () => {
+  it('goes straight to the business menu with no "Booking cancelled" line, because nothing was booked', async () => {
+    const { create } = await steps();
+    const ctx = ctxFor(mockDb());
+    await classFullOffer(ctx);
+    expect(ctx.session.session_data.booking_id).toBeUndefined();
+    const r = await create.validate('go_back', ctx);
+    expect(r).toEqual({ valid: true, data: { _action: 'cancel' } });
+    expect(ctx.sender.sendText).not.toHaveBeenCalled();
+    expect(ctx.supabase.from).not.toHaveBeenCalledWith('bookings');
+    Object.assign(ctx.session.session_data, r.data);
+    expect(await create.next(ctx)).toBe('select_capability');
+    // the class pick is cleared, as the menu button does
+    expect(ctx.session.session_data._class_session_id).toBeUndefined();
+    expect(ctx.session.session_data._action).toBeUndefined();
+  });
+
+  it('a real pending booking still gets "Booking cancelled"', async () => {
+    const { create } = await steps();
+    const ctx = ctxFor(mockDb());
+    ctx.session.session_data.booking_id = 'bk-1';
+    const r = await create.validate('go_back', ctx);
+    expect(r).toEqual({ valid: true, data: { _action: 'cancel' } });
+    expect(ctx.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Booking cancelled') }));
+  });
+});
