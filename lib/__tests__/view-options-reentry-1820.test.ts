@@ -234,7 +234,8 @@ describe('#1820 View Options opens the options menu, not the welcome-back sugges
     await bot.handleMessage(PHONE, `${id}:${TESTBIZ_ID}`, 'button');
 
     expect(welcomeBackSent(cloud)).toBe(false);
-    expect(sentBodies(cloud).length).toBeGreaterThan(0);
+    // The business's options menu (select_capability) opens, as after a pc_options tap.
+    expect(sentBodies(cloud).some(m => m.body.includes('What would you like to do?'))).toBe(true);
   });
 
   it.each(['menu', 'pc_options'])('2. "%s:<business>" with a chat still open: no welcome-back', async (id) => {
@@ -244,7 +245,10 @@ describe('#1820 View Options opens the options menu, not the welcome-back sugges
     await bot.handleMessage(PHONE, `${id}:${TESTBIZ_ID}`, 'button');
 
     expect(welcomeBackSent(cloud)).toBe(false);
-    expect(sentBodies(cloud).length).toBeGreaterThan(0);
+    // "menu" restarts the chat and re-enters: the business's options menu opens. (An old pc_options
+    // tap on a chat still at select_capability answers "Something went wrong" as before this change;
+    // follow-up, outside #1820.)
+    if (id === 'menu') expect(sentBodies(cloud).some(m => m.body.includes('What would you like to do?'))).toBe(true);
   });
 
   it.each(['Hi', 'menu'])('3. unchanged: a typed "%s" to the business still gets the welcome-back suggestion', async (typed) => {

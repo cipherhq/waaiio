@@ -177,6 +177,9 @@ export class BotService {
   private readonly aiConfig: AiConfigReader;
   /** The customer's own words or tapped id. A re-entry passes the bot's words instead (a code, "Hi"). */
   private inboundText: string | undefined;
+  /** #1820: this message is a tap on a business-named View Options button (menu:<id> / pc_options:<id>).
+   *  Kept through the re-entry it causes, so the business's options menu opens, not the welcome back. */
+  private viewOptionsReentry = false;
   private dedicatedVoiceLoader: (() => Promise<DedicatedVoiceDelivery | null>) | undefined;
   private dedicatedVoiceDelivery: DedicatedVoiceDelivery | undefined;
   private sharedVoiceSession: BotSession | undefined;
@@ -295,6 +298,7 @@ export class BotService {
     // the business is used only when no chat is open (see the stale next-steps branch).
     const viewOptionsTap = parseViewOptionsPostback(text);
     if (viewOptionsTap) text = viewOptionsTap.id;
+    if (viewOptionsTap && (viewOptionsTap.id === 'menu' || viewOptionsTap.id === 'pc_options')) this.viewOptionsReentry = true;
     const _bt0 = Date.now();
     const _btimings: Record<string, number> = {};
     const _bmark = (l: string) => { _btimings[l] = Date.now() - _bt0; };
@@ -2989,7 +2993,8 @@ export class BotService {
       let canonicalResult: import('./canonical-understanding').CanonicalUnderstanding | null = null;
       let directCanonicalCap: string | null = null; // High-confidence direct routing target
       let canonicalActivatedLanguage: string | null = null; // Seamlessly activated language
-      let forceCapabilityMenu = false; // CAS-004: confidence/semantic forces menu
+      // CAS-004: confidence/semantic forces menu. #1820: so does a View Options tap re-entering here.
+      let forceCapabilityMenu = this.viewOptionsReentry;
       // Exact legacy action links already carry a validated capability; semantic inference must not override it.
       const hasExactDeepLink = detection?.authority === 'exact' && detection.businessId === business?.id && !!detection.deepLinkCapability;
       if (!merchantEntry && !hasExactDeepLink && business && text && text.length > 2 && !isRestart && !promoHandledFirstMessage && !givingLinkApplies) {
@@ -3875,7 +3880,7 @@ export class BotService {
             profileNamePromise,
           ]);
 
-          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !directFriendlyAction && !hasExactDeepLink) {
+          if (custHistory.isReturning && !directCanonicalCap && !givingLinkApplies && !directFriendlyAction && !hasExactDeepLink && !this.viewOptionsReentry) {
             session.session_data._customer_history = {
               totalVisits: custHistory.totalVisits,
               ltvTier: custHistory.ltvTier,
