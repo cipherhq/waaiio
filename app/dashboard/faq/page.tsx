@@ -438,7 +438,8 @@ export default function FAQPage() {
                 }`}
               >
                 <h4 className="text-sm font-bold text-gray-900">{suggested.question}</h4>
-                <p className="mt-2 line-clamp-3 whitespace-pre-line text-xs text-gray-600">
+                {/* The whole answer, as it will be saved: hours can run Monday to Sunday (#1723 r5). */}
+                <p className="mt-2 whitespace-pre-line text-xs text-gray-600">
                   {suggested.answer}
                 </p>
                 <div className="mt-4">

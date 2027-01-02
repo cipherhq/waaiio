@@ -264,6 +264,18 @@ describe('#1723 F23: suggestions filled from the shop\'s settings', () => {
   });
 });
 
+describe('#1723 F23: suggestion cards show the whole answer (coordinator, 2027-01-01)', () => {
+  it('a Monday-to-Sunday hours suggestion shows all seven days, not cut to three lines', async () => {
+    const day = { open: '09:00', close: '17:00' };
+    state.business = baseBusiness({ operating_hours: { monday: day, tuesday: day, wednesday: day, thursday: day, friday: day, saturday: day, sunday: day } });
+    await renderPage();
+    const preview = suggestion('What are your hours?')!.querySelector('p')!;
+    expect(preview.textContent!.split('\n')).toHaveLength(7);
+    expect(preview.textContent).toContain('Sunday: 09:00 - 17:00');
+    expect(preview.className).not.toMatch(/line-clamp/);
+  });
+});
+
 describe('#1723 F23: a suggested FAQ that fails to save (Graphify on #1806)', () => {
   const hours = () => within(suggestion('What are your hours?')!).getByRole('button', { name: '+ Add This FAQ' });
   function stubFetch(post: () => Promise<Response>, list: () => Promise<Response> = async () => new Response(JSON.stringify({ faqs: state.faqs }), { status: 200 })) {
