@@ -184,7 +184,12 @@ export async function POST(request: NextRequest) {
   const payoutAccountId = routing.payoutAccountId || undefined;
   // #1760 S2: custody is stored on the row before the provider call, the way the shared
   // checkout stores it; the adapters never write routing onto an existing row.
-  const paymentOrigin: 'platform' | 'byo' | 'connect' = isByo ? 'byo' : (connectAccountId ? 'connect' : 'platform');
+  // #1775: the same origin rule as the shared checkout's identity write (lib/bot/flows/shared/payment.ts),
+  // so a direct-split Stripe/Square payment is recorded as the merchant's ('connect'), not Waaiio's.
+  const paymentOrigin: 'platform' | 'byo' | 'connect' = isByo ? 'byo'
+    : (connectAccountId || squareAccessToken || stripeAccountId) ? 'connect' : 'platform';
+  // #1775: the provider account, with the shared checkout's precedence (the later one wins).
+  const providerAccountId = stripeAccountId || subaccountCode || connectAccountId;
   const { paystackSplitMarker } = await import('@/lib/payments/provider-split');
   const splitMarker = paystackSplitMarker({ gateway: gatewayName, subaccountCode, isByo, connectAccountId });
   // #1760 S16c: the email the customer typed ("For your payment receipt"), trimmed. The
@@ -293,10 +298,13 @@ export async function POST(request: NextRequest) {
           ...(typedEmail && { customer_email: typedEmail }),
           source: 'scan_to_pay',
           payment_origin: paymentOrigin,
+          ...(providerAccountId && { provider_account_id: providerAccountId }),
           ...(providerConnectionId && { provider_connection_id: providerConnectionId }),
           ...(payoutAccountId && !providerConnectionId && { provider_connection_id: payoutAccountId }),
           ...(isByo && { byo: true, byo_business_id: byoBusinessId }),
-          ...(connectAccountId && { connect: true, connect_account_id: connectAccountId }),
+          // As the shared checkout: only the Paystack adapter writes these. A Stripe session is created on the
+          // platform account, so provider verification must not be pointed at a connected account (#1775).
+          ...(connectAccountId && gatewayName === 'paystack' && { connect: true, connect_account_id: connectAccountId }),
           ...splitMarker,
         },
       })
