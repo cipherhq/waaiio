@@ -25,6 +25,12 @@ export interface StaleButtonParseResult {
   paymentReference: string | null;
 }
 
+/** Steps where a session is legitimately waiting on a customer's payment. Also read by lib/bot/money-in-progress.ts. */
+export const PAYMENT_WAITING_STEPS = [
+  'payment', 'await_payment', 'await_ticket_payment', 'await_order_payment',
+  'create_booking', 'reservation_payment', 'await_invoice_payment', 'await_donation_payment',
+] as const;
+
 /**
  * Parse a potential stale "I've Paid" machine postback.
  *
@@ -32,12 +38,6 @@ export interface StaleButtonParseResult {
  * @param messageType - The message type ('button', 'text', 'list', etc.)
  * @param currentStep - The current session step
  */
-/** Steps where a session is legitimately waiting on a customer's payment. Also read by lib/bot/money-in-progress.ts. */
-export const PAYMENT_WAITING_STEPS = [
-  'payment', 'await_payment', 'await_ticket_payment', 'await_order_payment',
-  'create_booking', 'reservation_payment', 'await_invoice_payment', 'await_donation_payment',
-] as const;
-
 export function parseStalePaymentButton(
   text: string,
   messageType: string,
