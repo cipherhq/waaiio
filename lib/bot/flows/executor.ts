@@ -889,7 +889,7 @@ export class FlowExecutor {
       if (!await this.persistConversationLog(session, session.conversation_log)) return;
       await this.sendText(from, errText, scopedSender);
       if (retryMessages.some(m => m.type === 'buttons' || m.type === 'list')) {
-        await this.sendMessages(from, retryMessages, undefined, translationCtx, scopedSender);
+        await this.sendMessages(from, retryMessages, undefined, translationCtx, scopedSender, session);
       }
       return;
     }
@@ -985,7 +985,7 @@ export class FlowExecutor {
         session_data: session.session_data,
         conversation_log: session.conversation_log,
       })) return; // Stale — send nothing
-      await this.sendMessages(from, retryMessages, undefined, translationCtx, scopedSender);
+      await this.sendMessages(from, retryMessages, undefined, translationCtx, scopedSender, session);
       return;
     }
 
@@ -1003,7 +1003,7 @@ export class FlowExecutor {
         const messages = [result.choicePrompt];
         this.logPromptMessages(session, messages);
         if (!await this.persistConversationLog(session, session.conversation_log)) return;
-        await this.sendMessages(from, messages, undefined, translationCtx, scopedSender);
+        await this.sendMessages(from, messages, undefined, translationCtx, scopedSender, session);
         executionReachedTerminal = true;
         return;
       }
@@ -1059,7 +1059,7 @@ export class FlowExecutor {
                   { id: 'REROUTE_NO', title: getFlowCopy(copyLang, 'stayHere') },
                 ],
               };
-              await this.sendMessages(from, [rerouteMsg], undefined, translationCtx, scopedSender);
+              await this.sendMessages(from, [rerouteMsg], undefined, translationCtx, scopedSender, session);
               return;
             }
           }
@@ -1119,7 +1119,7 @@ export class FlowExecutor {
 
       // Send responses AFTER successful persistence
       if (errText) await this.sendText(from, errText, scopedSender);
-      if (hasInteractive) await this.sendMessages(from, retryMessages, undefined, translationCtx, scopedSender);
+      if (hasInteractive) await this.sendMessages(from, retryMessages, undefined, translationCtx, scopedSender, session);
       executionReachedTerminal = true; // #267: validation error handled
       return;
     }
@@ -1312,7 +1312,7 @@ export class FlowExecutor {
         this.logPromptMessages(session, deferred);
         session.conversation_log.push({ role: 'bot', content: customText, timestamp: new Date().toISOString() });
         if (!await this.persistConversationLog(session, session.conversation_log)) return;
-        if (deferred.length) await this.sendMessages(from, deferred, undefined, tCtx, sender);
+        if (deferred.length) await this.sendMessages(from, deferred, undefined, tCtx, sender, session);
         await this.sendText(from, customText, sender);
       } else {
         const messages = [...deferred, ...withTextPromptNavigation(await nextStep.prompt(ctx), nextStepId, nextFlowType, ctx)];
@@ -1328,7 +1328,7 @@ export class FlowExecutor {
           session.current_step = advNap;
         }
         if (!await this.persistConversationLog(session, session.conversation_log || [])) return;
-        await this.sendMessages(from, messages, undefined, tCtx, sender);
+        await this.sendMessages(from, messages, undefined, tCtx, sender, session);
         if (nextStepId==='process_order') await this.maybeSendDvaCheckoutHint(session,ctx,from);
         // #1819: the prompt finished the transaction, so the what's-next menu follows now
         // (current_step becomes post_completion); next() of this step is never run.
@@ -1387,12 +1387,19 @@ export class FlowExecutor {
     }
   }
 
-  private async sendMessages(to: string, messages: PromptMessage[], session: { session_data: Record<string, unknown> } | undefined, tCtx: TranslationContext, sender?: MessageSender): Promise<void> {
+  /**
+   * `session` switches on translation of the messages into the session language. `footerSession`
+   * (#1822) is read only for the navigation footer's language: prompts already in the customer's
+   * copy language are sent without `session`, so they are not translated again, yet their footer
+   * must match the first page's ("exit (comot)", not the English "exit (leave)").
+   */
+  private async sendMessages(to: string, messages: PromptMessage[], session: { session_data: Record<string, unknown> } | undefined, tCtx: TranslationContext, sender?: MessageSender, footerSession?: { session_data: Record<string, unknown> }): Promise<void> {
     if (messages.length === 0) return;
 
     // Inject navigation footer on interactive messages (buttons/list) if not already set
     // Uses deterministic static copy with canonical language authority — no LLM call (#561)
-    const footerLang = session ? this.resolveCopyLang(session, tCtx.entitlement) : 'en';
+    const footerSource = session ?? footerSession;
+    const footerLang = footerSource ? this.resolveCopyLang(footerSource, tCtx.entitlement) : 'en';
     const localizedFooter = getFlowCopy(footerLang, 'nav.footer');
     for (const m of messages) {
       if (!m._verifyAskCode && (m.type === 'buttons' || m.type === 'list') && !m.footer) {
