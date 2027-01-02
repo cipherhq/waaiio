@@ -3,13 +3,16 @@
  * PostgreSQL jobs only when nothing it changes can affect them, and every uncertain case runs them.
  * Also checks ci.yml keeps every required check and stays under GitHub's workflow size limit.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { changedFilesFromGit, decide, importClosure, insideStringOrComment, listFilesFromGit, namedInCi, namedPaths } from '../../scripts/ci/db-scope.mjs';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+
+// Many cases scan the whole repository's import graph: about 1 s of CPU, but far longer on a loaded runner.
+vi.setConfig({ testTimeout: 60_000 });
 
 const ROOT = join(__dirname, '..', '..');
 const CI_PATH = join(ROOT, '.github/workflows/ci.yml');
