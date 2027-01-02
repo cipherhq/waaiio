@@ -25,7 +25,7 @@ const REJECTED_TRANSACTIONAL_FIELDS = [
   'cart', '_auto_added_to_cart', '_skip_browse', '_matched_product_ids',
   '_variant_hints', '_service_keyword',
   '_deep_link_capability',
-  '_quick_rebook_service_id', '_quick_rebook_service_name',
+  '_quick_rebook_service_id', '_quick_rebook_service_name', '_quick_rebook_location_id',
   '_rebook_flow_type', '_rebook_is_giving', '_quick_rebook_sent',
   '_parsed_semantic_family', '_parsed_requested_action',
 ] as const;
