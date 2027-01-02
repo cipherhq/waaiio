@@ -95,7 +95,7 @@ export async function POST(
     // ── Approve booking/reservation ──
     if (action === 'approve_booking') {
       // CAS: only pending bookings with deposit_status='paid' can be approved
-      let ticketPaymentId: string | null = null;
+      let confirmedPaymentId: string | null = null;
       if (transfer.booking_id) {
         const { data: updated, error: updateErr } = await service
           .from('bookings')
@@ -110,7 +110,7 @@ export async function POST(
         if (updateErr || !updated) {
           return NextResponse.json({ error: 'Booking not eligible for approval' }, { status: 409 });
         }
-        if (updated.flow_type === 'ticketing') ticketPaymentId = updated.payment_id ?? null;
+        confirmedPaymentId = updated.payment_id ?? null;
       } else if (transfer.reservation_id) {
         const { data: updated, error: updateErr } = await service
           .from('reservations')
@@ -125,14 +125,23 @@ export async function POST(
         if (updateErr || !updated) {
           return NextResponse.json({ error: 'Reservation not eligible for approval' }, { status: 409 });
         }
+        // A stay's row keeps no payment id: find the payment this transfer's confirmation recorded.
+        const { data: stayPayment, error: stayPaymentErr } = await service
+          .from('payments').select('id')
+          .eq('business_id', business_id).eq('reservation_id', transfer.reservation_id)
+          .eq('gateway', 'direct').eq('metadata->>pending_transfer_id', transfer.id)
+          .maybeSingle();
+        if (stayPaymentErr) logger.error('[APPROVE] Stay payment lookup failed:', stayPaymentErr.message);
+        confirmedPaymentId = stayPayment?.id ?? null;
       } else {
         return NextResponse.json({ error: 'No booking or reservation linked to this transfer' }, { status: 400 });
       }
 
-      // #1712: an approved ticket booking gets the card-payment confirmation (tickets, then receipt)
-      // through the shared Stage 3, instead of the plain notice: one confirmation, not two.
-      if (ticketPaymentId) {
-        await confirmDirectTicketPayment(service, ticketPaymentId, '[TRANSFER-APPROVE-TICKETS]');
+      // #1712 / #1813 (Owner 2027-01-02): an approved booking or stay gets the card-payment confirmation
+      // for its kind, in the customer's language and followed by the next-steps menu, through the shared
+      // Stage 3, instead of the plain notice: one confirmation, not two.
+      if (confirmedPaymentId) {
+        await confirmDirectTicketPayment(service, confirmedPaymentId, '[TRANSFER-APPROVE]');
       } else {
         await notifyCustomer(service, transfer, business_id, 'approved');
       }

@@ -178,7 +178,7 @@ export type ConfirmationResult =
 export async function sendProactiveConfirmation(
   supabase: SupabaseClient,
   payment: PaymentForConfirmation,
-  logPrefixOrOpts: string | { logPrefix?: string; exactEntityFamily?: boolean; titanDva?: boolean } = '[WEBHOOK]',
+  logPrefixOrOpts: string | { logPrefix?: string; exactEntityFamily?: boolean; titanDva?: boolean; skipOwnerAlerts?: boolean } = '[WEBHOOK]',
 ): Promise<ConfirmationResult> {
   const logPrefix = typeof logPrefixOrOpts === 'string' ? logPrefixOrOpts : (logPrefixOrOpts.logPrefix ?? '[WEBHOOK]');
   // When true, this payment is linked to a booking/order/reservation family whose session
@@ -186,6 +186,10 @@ export async function sendProactiveConfirmation(
   // broad business+phone heuristic for these families — even for legacy_null origins.
   // Only invoice/campaign families (exactEntityFamily=false) retain the broad heuristic.
   const exactEntityFamily = typeof logPrefixOrOpts === 'object' ? (logPrefixOrOpts.exactEntityFamily ?? false) : false;
+  // #1813 (Owner 2027-01-02): a bank transfer the shop itself just confirmed or approved on Pending
+  // Transfers gets everything a card payer gets, but no owner "payment received" alert (in-app,
+  // WhatsApp, email): the owner just pressed Confirm. Only confirmDirectTicketPayment sets this.
+  const skipOwnerAlerts = typeof logPrefixOrOpts === 'object' ? (logPrefixOrOpts.skipOwnerAlerts ?? false) : false;
   // ── Atomic claim: only one concurrent caller wins processing rights ──
   const { data: claim, error: claimError } = await supabase.rpc('claim_payment_confirmation', {
     p_payment_id: payment.id,
@@ -1459,7 +1463,9 @@ export async function sendProactiveConfirmation(
 
         // 7a. owner_notif_inapp — REAL INSERT inside lifecycle
         await te.driveInternalEffect(supabase, payment.id, 'owner_notif_inapp', claimToken, async () => {
-          if (payment.booking_id && ownerNotifBooking?.flow_type === 'payment') {
+          if (skipOwnerAlerts) {
+            // #1813: completes with no alert
+          } else if (payment.booking_id && ownerNotifBooking?.flow_type === 'payment') {
             const svc = ownerNotifBooking.services as unknown as { name: string } | null;
             await supabase.from('notifications').insert({ business_id: businessId, booking_id: payment.booking_id, type: 'payment', channel: 'whatsapp',
               body: `Payment received: ${svc?.name || 'Payment'} ${referenceCode}. Amount: ${formatCurrency(payment.amount, countryCode)}`, status: 'delivered', delivered_at: new Date().toISOString() });
@@ -1494,6 +1500,7 @@ export async function sendProactiveConfirmation(
           // #1760 S16a/S16b: the shop's WhatsApp alert for a Scan to Pay payment comes only from the
           // #511 queue (capture_merchant_notification, M721). This step completes with no send.
           if (scanToPay) return true;
+          if (skipOwnerAlerts) return true; // #1813: completes with no alert
           if (!resolved) return false;
           if (payment.booking_id && ownerNotifBooking) {
             if (ownerNotifBooking.flow_type === 'payment') {
@@ -1525,6 +1532,7 @@ export async function sendProactiveConfirmation(
 
         // 7c. owner_notif_email — REAL sendEmail inside emission fence
         await te.driveExternalEffect(supabase, payment.id, 'owner_notif_email', claimToken, async () => {
+          if (skipOwnerAlerts) return true; // #1813: completes with no alert
           const { data: biz } = await supabase.from('businesses').select('owner_id').eq('id', businessId).single();
           if (biz?.owner_id) {
             const { data: ownerProfile } = await supabase.from('profiles').select('email').eq('id', biz.owner_id).single();
@@ -1605,7 +1613,7 @@ export async function sendProactiveConfirmation(
           });
         } catch (emailErr) { logSafeError(logPrefix, 'web-order-receipt-email', emailErr); }
       }
-    } else {
+    } else if (!skipOwnerAlerts) {
       // ── LEGACY PATH: original section 7 code unchanged for mock test compatibility ──
       try {
         if (payment.booking_id) {
@@ -1692,7 +1700,7 @@ export async function sendProactiveConfirmation(
       || (payment.reservation_id && !payment.booking_id)
       || payment.campaign_id
       || isDirectOrderTransfer;
-    if (!inappCoveredAbove && businessId && (payment.order_id || payment.invoice_id || payment.booking_id)) {
+    if (!skipOwnerAlerts && !inappCoveredAbove && businessId && (payment.order_id || payment.invoice_id || payment.booking_id)) {
       const { createPaymentNotification } = await import('@/lib/payments/payment-notification');
       const label = payment.order_id ? 'Order' : payment.invoice_id ? 'Invoice' : serviceName;
       await createPaymentNotification(supabase, {

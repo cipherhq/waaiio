@@ -252,6 +252,16 @@ describe('#1712 bank-transfer ticket payment confirmed: tickets created and sent
     expect(h.rpcs.some(r => /fee|claim_payment_finalization/.test(r.name))).toBe(false);
   });
 
+  it('#1813 (Owner 2027-01-02): no owner "new booking" alert for a ticket transfer the shop just confirmed', async () => {
+    const notify = await import('@/lib/bot/flows/shared/notify-owner');
+    vi.mocked(notify.notifyOwnerNewBooking).mockClear();
+    vi.mocked(notify.notifyOwnerNewPayment).mockClear();
+    expect((await confirm(true)).status).toBe(200);
+    expect(rpcCalls('finalize_payment_confirmation')).toHaveLength(1);
+    expect(notify.notifyOwnerNewBooking).not.toHaveBeenCalled();
+    expect(notify.notifyOwnerNewPayment).not.toHaveBeenCalled();
+  });
+
   it('a second click on the confirmed transfer issues and sends nothing', async () => {
     await confirm(true);
     h.sends.length = 0;
@@ -299,19 +309,21 @@ describe('#1712 bank-transfer ticket payment confirmed: tickets created and sent
   });
 });
 
-describe('#1712 other bookings are unchanged', () => {
-  it('a confirmed service booking still gets the plain transfer notice and no shared confirmation', async () => {
+describe('#1712 other bookings: their own card confirmation since #1813 (bank-transfer-confirm-per-kind-1813.test.ts)', () => {
+  it('a confirmed service booking gets the card "Appointment Confirmed", not the plain transfer notice, and no tickets', async () => {
     h.state.flowType = 'scheduling';
     expect((await confirm(true)).status).toBe(200);
-    expect(h.sends).toEqual(['text:✅ *Booking Confirmed!*']);
-    expect(rpcCalls('claim_payment_confirmation')).toHaveLength(0);
+    expect(h.sends).toContain('text:✅ *Appointment Confirmed!*');
+    expect(h.sends.some(s => s.includes('Booking Confirmed'))).toBe(false);
+    expect(rpcCalls('converge_event_ticket_booking')).toHaveLength(0);
   });
 
-  it('an approved service booking still gets the plain approve notice', async () => {
+  it('an approved service booking gets the card "Appointment Confirmed", not the plain approve notice, and no tickets', async () => {
     h.state.flowType = 'scheduling';
     expect((await approveBooking()).status).toBe(200);
-    expect(h.sends).toEqual(['text:✅ *Booking Confirmed!*']);
-    expect(rpcCalls('claim_payment_confirmation')).toHaveLength(0);
+    expect(h.sends).toContain('text:✅ *Appointment Confirmed!*');
+    expect(h.sends.some(s => s.includes('Booking Confirmed'))).toBe(false);
+    expect(rpcCalls('converge_event_ticket_booking')).toHaveLength(0);
   });
 });
 
