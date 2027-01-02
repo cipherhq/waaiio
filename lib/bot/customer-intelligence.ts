@@ -31,6 +31,8 @@ export interface CustomerHistory {
   lastOrder?: LastOrderSummary | null;
   /** party_size of the last booking (used to describe table reservations). */
   lastPartySize?: number | null;
+  /** location_id of the last booking, so a quick rebook keeps the same branch. */
+  lastLocationId?: string | null;
   lastVisitDate: string | null;
   daysSinceLastVisit: number | null;
   favoriteServiceName: string | null;
@@ -75,7 +77,7 @@ export async function getCustomerHistory(
     // Get past bookings for this customer at this business
     const { data: bookings, error: bookingsErr } = await supabase
       .from('bookings')
-      .select('id, service_id, appointment_id, flow_type, date, created_at, total_amount, status, guest_phone, party_size')
+      .select('id, service_id, appointment_id, flow_type, date, created_at, total_amount, status, guest_phone, party_size, location_id')
       .eq('business_id', businessId)
       .in('guest_phone', phoneVariants)
       .in('status', ['completed', 'confirmed'])
@@ -164,6 +166,7 @@ export async function getCustomerHistory(
       lastServiceId: lastBooking.service_id || lastBooking.appointment_id || null,
       lastFlowType: lastBooking.flow_type || null,
       lastPartySize: typeof lastBooking.party_size === 'number' && lastBooking.party_size > 0 ? lastBooking.party_size : null,
+      lastLocationId: lastBooking.location_id || null,
       lastVisitDate,
       daysSinceLastVisit: daysSince,
       favoriteServiceName: favoriteId ? serviceMap.get(favoriteId) || null : null,
