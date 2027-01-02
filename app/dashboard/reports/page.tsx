@@ -2,7 +2,7 @@
 import { PageHelp } from '@/components/dashboard/PageHelp';
 import { getLocale, type CountryCode } from '@/lib/constants';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { ConsentedCustomerPicker } from '@/components/dashboard/ConsentedCustomerPicker';
@@ -43,6 +43,13 @@ export default function DocumentSharePage() {
   const quota = STORAGE_QUOTAS[tier] || STORAGE_QUOTAS.free;
   const [documents, setDocuments] = useState<Document[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Only the latest load may write state (uploads, sends and Try again all reload).
+  const loadSeq = useRef(0);
+  // Which business the shown documents belong to (see fetchDocuments).
+  const loadedFor = useRef<string | null>(null);
+  // The business the page last started loading, successful or not.
+  const requestedFor = useRef<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -61,17 +68,43 @@ export default function DocumentSharePage() {
   const [customerName, setCustomerName] = useState('');
 
   async function fetchDocuments() {
+    const seq = ++loadSeq.current;
     const supabase = createClient();
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('customer_reports')
       .select('*')
       .eq('business_id', business.id)
       .order('created_at', { ascending: false });
-    setDocuments((data as Document[]) || []);
+    if (seq !== loadSeq.current) return;
+    if (error) {
+      // Keep this business's documents already shown; a failed read is not an empty
+      // list (#1715). After a business switch, never leave the previous one's documents.
+      if (loadedFor.current !== business.id) setDocuments([]);
+      setLoadError('Failed to load');
+    } else {
+      loadedFor.current = business.id;
+      setLoadError(null);
+      setDocuments((data as Document[]) || []);
+    }
     setLoading(false);
   }
 
-  useEffect(() => { fetchDocuments(); }, [business.id]);
+  function retryLoad() {
+    setLoadError(null);
+    if (documents.length === 0) setLoading(true);
+    fetchDocuments();
+  }
+
+  useEffect(() => {
+    // A different business: clear the previous one's documents and show Loading until these arrive.
+    if (requestedFor.current !== null && requestedFor.current !== business.id) {
+      setDocuments([]);
+      setLoadError(null);
+      setLoading(true);
+    }
+    requestedFor.current = business.id;
+    fetchDocuments();
+  }, [business.id]);
 
   const storageUsed = documents.reduce((sum, d) => sum + (d.file_size || 0), 0);
   const storagePercent = Math.min(100, Math.round((storageUsed / quota) * 100));
@@ -255,6 +288,10 @@ export default function DocumentSharePage() {
         </button>
       </div>
 
+      {loadError && (
+        <p role="alert" className="mt-6 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={retryLoad} className="underline">Try again</button></p>
+      )}
+
       {/* Filters */}
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <input type="text" value={search} onChange={e => { setSearch(e.target.value); setPage(1); }}
@@ -314,7 +351,7 @@ export default function DocumentSharePage() {
             {loading ? (
               <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">Loading...</td></tr>
             ) : pageItems.length === 0 ? (
-              <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">No documents found.</td></tr>
+              loadError && documents.length === 0 ? null : <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-400">No documents found.</td></tr>
             ) : pageItems.map(d => (
               <tr key={d.id} className="hover:bg-gray-50/50">
                 <td className="px-4 py-3">
