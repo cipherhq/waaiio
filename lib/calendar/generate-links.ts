@@ -145,7 +145,9 @@ export function getCalendarLinksText(opts: {
   const event = buildCalendarEvent(opts);
   if (!event) return '';
 
-  const shortUrl = `https://www.waaiio.com/cal/${encodeURIComponent(opts.referenceCode)}`;
+  // #1821: the environment's own site (staging links open staging), as other customer links do.
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com').replace(/\/+$/, '');
+  const shortUrl = `${appUrl}/cal/${encodeURIComponent(opts.referenceCode)}`;
 
   return `\n\n📅 Add to calendar: ${shortUrl}`;
 }
