@@ -148,9 +148,21 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
     if (transcript) transcript.scrollTop = transcript.scrollHeight;
   }, [messages]);
 
+  /**
+   * In canvas view the editor and the Edit buttons a merchant can see carry canvas ids;
+   * the small-screen list fallback keeps the flow-step ones. Focus the visible one.
+   */
+  function focusElement(id: string): HTMLElement | null {
+    const candidates = view !== 'canvas' ? [id]
+      : id.startsWith('flow-step-edit-') ? [`canvas-step-edit-${id.slice('flow-step-edit-'.length)}`, id]
+      : id.startsWith('flow-step-') ? [`canvas-editor-${id.slice('flow-step-'.length)}`, id]
+      : [id];
+    const found = candidates.map(candidate => document.getElementById(candidate)).filter((element): element is HTMLElement => !!element);
+    return found.find(element => element.getClientRects().length > 0) ?? found[0] ?? null;
+  }
   useEffect(() => {
     const target = focusNext.current;
-    const element = target && document.getElementById(target.id);
+    const element = target && focusElement(target.id);
     if (!target || !element) return;
     focusNext.current = null;
     if (!target.field) {

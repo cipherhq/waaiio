@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeLayout, CARD_WIDTH, CARD_HEIGHT } from './layout';
+import { computeLayout, cardHeight, CARD_WIDTH, CARD_HEIGHT } from './layout';
 import type { EditableFlow } from './order';
 
 // Per-node default placement (#1566 F10): deterministic, derived from the
@@ -44,6 +44,40 @@ describe('computeLayout', () => {
     expect(positions.gone).toBeUndefined();
     expect(positions.a).toEqual({ x: 700, y: 700 });
     expect(draft).toEqual(before);
+  });
+});
+
+describe('default layout leaves room for tall menu cards (Codex P2 on #1797)', () => {
+  const menu = (id: string) => ({ id, type: 'menu' as const, text: 'Pick', options: Array.from({ length: 10 }, (_, i) => ({ label: `Button ${i + 1}`, next: '' })) });
+  const noOverlap = (draft: EditableFlow, positions: Record<string, { x: number; y: number }>) => {
+    const heightOf = (id: string) => cardHeight(draft.nodes.find(node => node.id === id));
+    const ids = Object.keys(positions);
+    for (const a of ids) for (const b of ids) {
+      if (a >= b) continue;
+      const [p, q] = [positions[a], positions[b]];
+      const apart = Math.abs(p.x - q.x) >= CARD_WIDTH || p.y + heightOf(a) <= q.y || q.y + heightOf(b) <= p.y;
+      expect(apart, `${a} and ${b} overlap`).toBe(true);
+    }
+  };
+  it('a 10-button menu card is far taller than a plain card', () => {
+    expect(cardHeight(menu('m'))).toBeGreaterThan(CARD_HEIGHT + 200);
+    expect(cardHeight({ id: 'x', type: 'message', text: 'Hi', next: null })).toBe(CARD_HEIGHT);
+  });
+  it('starts each row below the tallest menu of the row above', () => {
+    const draft = flow({ start_node: 'm1', nodes: [menu('m1'), menu('m2'), menu('m3'), menu('m4')] });
+    const positions = computeLayout(draft);
+    const rowOne = Math.min(...['m1', 'm2', 'm3', 'm4'].map(id => positions[id].y));
+    const secondRow = Object.values(positions).filter(position => position.y > rowOne);
+    expect(secondRow).toHaveLength(1);
+    expect(secondRow[0].y).toBeGreaterThanOrEqual(rowOne + cardHeight(menu('m1')));
+    noOverlap(draft, positions);
+  });
+  it('places default cards clear of a stored menu card\'s full height', () => {
+    const steps = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, type: 'message' as const, text: `Step ${i}`, next: null }));
+    const draft = flow({ start_node: 's0', nodes: [...steps, menu('m')], editor_layout: { version: 1, positions: { m: { x: 0, y: CARD_HEIGHT + 72 } } } });
+    const positions = computeLayout(draft);
+    expect(positions.m).toEqual({ x: 0, y: CARD_HEIGHT + 72 });
+    noOverlap(draft, positions);
   });
 });
 

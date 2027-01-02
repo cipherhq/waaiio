@@ -206,6 +206,8 @@ export function CanvasBuilder(props: CanvasProps) {
   const { draft, busy = false, openSteps, onToggleStep, renderEditor, renderEntries, textEditable = props.editable } = props;
   const openNode = draft.nodes.find(node => textEditable && openSteps.includes(node.id));
   const openIndex = openNode ? draft.nodes.findIndex(node => node.id === openNode.id) : -1;
+  // List entries render once, below the canvas or card list, on every screen size (one mounted form per list step).
+  const entryNodes = renderEntries ? draft.nodes.filter(node => node.type === 'lookup') : [];
   return <div className="space-y-4">
     {/* lg and up: the canvas. Moving cards and drawing connections need this width (#1566 F8). */}
     <div className="hidden lg:block">
@@ -221,12 +223,15 @@ export function CanvasBuilder(props: CanvasProps) {
       </p>
       {/* The one editor instance renders in the shared panel below, so no id exists twice. */}
       <FlowMap draft={draft} editable={false} textEditable={textEditable} busy={busy} openSteps={openSteps}
-        onToggleStep={onToggleStep} renderEditor={() => null} renderEntries={renderEntries} />
+        onToggleStep={onToggleStep} renderEditor={() => null} />
     </div>
     {/* One editor for every screen size: under the canvas on lg+, under the card list below it. */}
     {openNode && <div id={`canvas-editor-${openNode.id}`} role="group" aria-labelledby={`editing-heading-${openNode.id}`}
       className="space-y-4 rounded-xl border-t-2 border-brand bg-white p-3 shadow-sm dark:border-brand-300 dark:bg-gray-800 sm:p-4">
       {renderEditor(openNode, openIndex)}
     </div>}
+    {entryNodes.length > 0 && <section aria-label="Lists in this flow" className="space-y-3">
+      {entryNodes.map(node => <div key={node.id} className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-800">{renderEntries?.(node)}</div>)}
+    </section>}
   </div>;
 }

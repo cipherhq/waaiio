@@ -45,6 +45,7 @@ type Flow = typeof food | typeof bare | typeof crowded;
 let flows: Array<{ id: string; version: number; definition: Flow; published_definition: Flow | null; published_version: number | null }>;
 let posts: Array<Record<string, any>>;
 let failNextSave: string[] | null;
+let dataTables: Array<Record<string, unknown>>;
 
 beforeEach(() => {
   flows = [
@@ -54,8 +55,9 @@ beforeEach(() => {
   ];
   posts = [];
   failNextSave = null;
+  dataTables = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, options?: RequestInit) => {
-    if (url.startsWith('/api/custom-flows/data')) return { ok: true, json: async () => ({ tables: [], rows: [] }) };
+    if (url.startsWith('/api/custom-flows/data')) return { ok: true, json: async () => ({ tables: dataTables, rows: [] }) };
     if (!options?.method) return { ok: true, json: async () => ({ flows: structuredClone(flows) }) };
     const body = JSON.parse(String(options.body)); posts.push(body);
     if (body.action === 'preview') return { ok: true, json: async () => ({ messages: [] }) };
@@ -190,6 +192,32 @@ describe('same actions and limits from canvas view (#1566 F4/F6/F7)', () => {
     expect(posts[0].action).toBe('save');
     expect(posts[0].definition.nodes).toHaveLength(3);
     expect(posts[0].definition.nodes.at(-1)).toMatchObject({ type: 'message', text: '' });
+  });
+  it('Edit focuses the visible editor under the canvas, and Done returns focus to the card (Codex P2 on #1797)', async () => {
+    await openFlow();
+    await toCanvas();
+    const canvas = screen.getByTestId('flow-canvas');
+    await waitFor(() => expect(canvas.querySelector('#canvas-step-edit-order')).toBeTruthy());
+    fireEvent.click(canvas.querySelector('#canvas-step-edit-order')!);
+    const editor = await waitFor(() => { const panel = document.getElementById('canvas-editor-order'); expect(panel).toBeTruthy(); return panel!; });
+    await waitFor(() => expect(editor.contains(document.activeElement)).toBe(true));
+    expect(document.activeElement?.matches('textarea, input, select')).toBe(true);
+    fireEvent.click(within(editor).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(document.activeElement?.id).toBe('canvas-step-edit-order'));
+  });
+  it('shows each list step\'s entries once in canvas view (Codex P2 on #1797)', async () => {
+    dataTables = [{ id: 't-artists', name: 'artists', columns: [{ name: 'name', label: 'Name', type: 'text', required: true }], editor_schema_version: 1, updated_at: 'v0' }];
+    const lists = { id: 'lists', name: 'Artist finder', status: 'draft', greeting: 'Hi', fallback_message: 'Sorry', entry_keyword: 'ART', start_node: 'find', tables: [{ name: 'artists', columns: [{ name: 'name', label: 'Name', type: 'text', required: true }] }], nodes: [
+      { id: 'find', type: 'lookup', table: 'artists', prompt: 'Type a name', search_fields: ['name'], reply: '{{name}}', no_match: 'Not found', next: null },
+    ] };
+    flows.push({ id: 'lists', version: 1, definition: lists as unknown as Flow, published_definition: null, published_version: null });
+    await openFlow('Artist finder');
+    await toCanvas();
+    const section = await screen.findByRole('region', { name: 'Lists in this flow' });
+    const add = await within(section).findAllByRole('button', { name: /^\+ Add/ });
+    expect(add).toHaveLength(1);
+    // Only one entry form exists on the page, not a second hidden copy in the small-screen list.
+    expect(screen.getAllByRole('button', { name: /^\+ Add/ })).toHaveLength(1);
   });
   it('lights the canvas up as a drop target while a palette step is dragged (Graphify P3 on #1797)', async () => {
     await openFlow();

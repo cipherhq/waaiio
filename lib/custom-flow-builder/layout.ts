@@ -13,6 +13,13 @@ export const CARD_HEIGHT = 140;
 const GAP_X = 96;
 const GAP_Y = 72;
 const COLUMNS = 3;
+/** Height of one menu button row on a card (text-xs pill plus space-y-1), rounded up. */
+const OPTION_ROW = 28;
+
+/** A card's drawn height, estimated from its content: a menu card grows with its buttons. */
+export function cardHeight(node: EditableFlow['nodes'][number] | undefined): number {
+  return node?.type === 'menu' ? CARD_HEIGHT + Math.max(1, node.options.length) * OPTION_ROW : CARD_HEIGHT;
+}
 /** The start card is drawn above the grid, so default placement begins below it. */
 const TOP = CARD_HEIGHT + GAP_Y;
 
@@ -34,20 +41,29 @@ export function computeLayout(definition: EditableFlow): FlowLayoutMetadata['pos
   const ids = new Set(definition.nodes.map(node => node.id));
   const positions: FlowLayoutMetadata['positions'] = {};
   for (const [id, position] of Object.entries(stored)) if (ids.has(id)) positions[id] = position;
-  const taken = Object.values(positions);
-  const free = (x: number, y: number) =>
-    taken.every(position => Math.abs(position.x - x) >= CARD_WIDTH + GAP_X / 2 || Math.abs(position.y - y) >= CARD_HEIGHT + GAP_Y / 2);
+  const heightOf = new Map(definition.nodes.map(node => [node.id, cardHeight(node)]));
+  const taken = Object.entries(positions).map(([id, position]) => ({ ...position, height: heightOf.get(id) ?? CARD_HEIGHT }));
+  // Two cards clash when their boxes, padded by half a gap, overlap.
+  const free = (x: number, y: number, height: number) =>
+    taken.every(card => Math.abs(card.x - x) >= CARD_WIDTH + GAP_X / 2 || card.y >= y + height + GAP_Y / 2 || y >= card.y + card.height + GAP_Y / 2);
+  // Each grid row starts below the tallest card of the row above, so a long menu never covers the card under it.
+  const rowTop = [TOP];
+  const rowHeight = [0];
   let cell = 0;
   for (const id of orderedIds(definition)) {
     if (positions[id]) continue;
-    let x: number, y: number;
+    const height = heightOf.get(id) ?? CARD_HEIGHT;
+    let x: number, y: number, row: number;
     do {
+      row = Math.floor(cell / COLUMNS);
+      if (rowTop[row] === undefined) { rowTop[row] = rowTop[row - 1] + Math.max(CARD_HEIGHT, rowHeight[row - 1]) + GAP_Y; rowHeight[row] = 0; }
       x = (cell % COLUMNS) * (CARD_WIDTH + GAP_X);
-      y = TOP + Math.floor(cell / COLUMNS) * (CARD_HEIGHT + GAP_Y);
+      y = rowTop[row];
       cell++;
-    } while (!free(x, y));
+    } while (!free(x, y, height));
+    rowHeight[row] = Math.max(rowHeight[row], height);
     positions[id] = { x, y };
-    taken.push(positions[id]);
+    taken.push({ x, y, height });
   }
   return positions;
 }
