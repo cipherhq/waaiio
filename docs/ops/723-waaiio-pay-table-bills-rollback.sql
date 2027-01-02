@@ -24,6 +24,8 @@ DECLARE v_state boolean;
 BEGIN
   -- Dynamic SQL, so a second run (objects already dropped) plans nothing that no longer exists.
   IF to_regclass('public.table_bills') IS NULL THEN RETURN; END IF;
+  -- Lock the three tables too, so no row can be committed between this check and the DROPs below.
+  EXECUTE 'LOCK TABLE public.table_codes, public.table_bills, public.table_bill_payments IN SHARE ROW EXCLUSIVE MODE';
   EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.table_codes) OR EXISTS (SELECT 1 FROM public.table_bills)
              OR EXISTS (SELECT 1 FROM public.table_bill_payments)
              OR EXISTS (SELECT 1 FROM public.orders WHERE table_bill_id IS NOT NULL)' INTO v_state;

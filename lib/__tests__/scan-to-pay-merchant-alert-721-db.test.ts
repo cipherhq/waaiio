@@ -182,20 +182,25 @@ describe('M721 Scan to Pay shop alert (real PostgreSQL)', () => {
     const headMd5 = bodyMd5();
     const hasM723 = psql(`SELECT to_regclass('public.table_bills') IS NOT NULL;`) === 't';
     if (hasM723) psqlFile(M723_ROLLBACK);
-    const m721Md5 = bodyMd5();
-    const m511Body = /capture_merchant_notification\(\) RETURNS trigger[^$]*\$\$([\s\S]*?)\$\$;/.exec(readFileSync(M511, 'utf8'))?.[1];
-    expect(m511Body).toBeTruthy();
-    psqlFile(ROLLBACK);
-    expect(psql(`SELECT prosrc = $body$${m511Body}$body$ FROM pg_proc WHERE oid='public.capture_merchant_notification()'::regprocedure;`)).toBe('t');
-    const before = scanPayment();
-    finalize(before);
-    expect(rows(`source_id='${before}'`)).toHaveLength(0);
-    psqlFile(M721);
-    expect(bodyMd5()).toBe(m721Md5);
-    const after = scanPayment();
-    finalize(after);
-    expect(rows(`source_id='${after}'`)).toHaveLength(2);
-    if (hasM723) psqlFile(M723);
+    try {
+      const m721Md5 = bodyMd5();
+      const m511Body = /capture_merchant_notification\(\) RETURNS trigger[^$]*\$\$([\s\S]*?)\$\$;/.exec(readFileSync(M511, 'utf8'))?.[1];
+      expect(m511Body).toBeTruthy();
+      psqlFile(ROLLBACK);
+      expect(psql(`SELECT prosrc = $body$${m511Body}$body$ FROM pg_proc WHERE oid='public.capture_merchant_notification()'::regprocedure;`)).toBe('t');
+      const before = scanPayment();
+      finalize(before);
+      expect(rows(`source_id='${before}'`)).toHaveLength(0);
+      psqlFile(M721);
+      expect(bodyMd5()).toBe(m721Md5);
+      const after = scanPayment();
+      finalize(after);
+      expect(rows(`source_id='${after}'`)).toHaveLength(2);
+    } finally {
+      // Restore the head even when an assertion above fails: M721 first (idempotent), then M723.
+      psqlFile(M721);
+      if (hasM723) psqlFile(M723);
+    }
     expect(bodyMd5()).toBe(headMd5);
   });
 });
