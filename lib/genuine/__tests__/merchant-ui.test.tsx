@@ -124,8 +124,10 @@ function manualPoll() {
   // VerifyManager skips a poll while an earlier refresh is still settling, and that
   // refresh can settle after its rows have already rendered. A tick in that gap sends
   // nothing, exactly as the real 5-second timer would, and the page waits for the next
-  // one. This ticks until a poll is actually taken: it sends its first page read, which has
-  // no page cursor (a "load more" read always carries one, so it never counts).
+  // one. This ticks until a fresh first-page read (no page cursor) is sent after the
+  // fixture change. Deeper page reads carry a cursor and never count. A refresh cycle that
+  // is still running reads the same first page of the same, already updated fixture, so
+  // either way the assertions that follow check what the next poll would show.
   const takenTick=async()=>{
     const start=captured.length;
     const taken=()=>captured.slice(start).some(c=>c.op==='batches'&&c.after===undefined);
