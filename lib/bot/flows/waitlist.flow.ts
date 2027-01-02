@@ -7,6 +7,17 @@ import { safeLogErrorContext } from '@/lib/errors';
 const waitlistJoinStep: FlowStepConfig = {
   id: 'waitlist_join',
 
+  // The booking flow's "no dates" offer already asked and the customer tapped Join (#1714 comment):
+  // don't ask the same question again. The marker is used once, so "back" or a later visit asks as
+  // before. Entering from the menu never sets it. A merchant "require" override still shows the ask.
+  async skipIf(ctx: FlowContext) {
+    const d = ctx.session.session_data;
+    if (d._join_waitlist !== true) return false;
+    delete d._join_waitlist;
+    d.waitlist_action = 'join';
+    return true;
+  },
+
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
     if (!ctx.business) return [{ type: 'text', text: getFlowCopy(ctx.copyLang, 'error.generic') }];
     return [{

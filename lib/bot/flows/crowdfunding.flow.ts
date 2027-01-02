@@ -458,6 +458,16 @@ const confirmDonationStep: FlowStepConfig = {
 const donationPaymentStep: FlowStepConfig = {
   id: 'donation_payment',
 
+  // #1714 (ACC-008): once the prompt has shown the payment buttons, the session waits on await_donation_payment, so the
+  // first "I've Sent Transfer" / "I've Paid" tap is handled there. The executor saves current_step after the prompt,
+  // which overwrote the old direct bot_sessions write. The saved-card offer, the PIN wait and failures stay here.
+  nextAfterPrompt(ctx: FlowContext) {
+    const sd = ctx.session.session_data;
+    if (!sd._donation_await_next) return undefined;
+    delete sd._donation_await_next;
+    return 'await_donation_payment';
+  },
+
   async prompt(ctx: FlowContext): Promise<PromptMessage[]> {
     const sd = ctx.session.session_data;
     // #393: Suppress re-prompt while awaiting saved-card PIN entry
@@ -570,10 +580,8 @@ const donationPaymentStep: FlowStepConfig = {
         sd.bank_transfer_offered = true;
         sd.bank_transfer_amount = amount;
 
-        await ctx.supabase
-          .from('bot_sessions')
-          .update({ session_data: sd, current_step: 'await_donation_payment' })
-          .eq('id', ctx.session.id);
+        // #1714 (ACC-008): the move to the await step is made by nextAfterPrompt; a direct write here was overwritten.
+        sd._donation_await_next = true;
 
         return [
           {
@@ -624,10 +632,8 @@ const donationPaymentStep: FlowStepConfig = {
       sd.bank_transfer_offered = true;
       sd.bank_transfer_amount = amount;
 
-      await ctx.supabase
-        .from('bot_sessions')
-        .update({ session_data: sd, current_step: 'await_donation_payment' })
-        .eq('id', ctx.session.id);
+      // #1714 (ACC-008): the move to the await step is made by nextAfterPrompt; a direct write here was overwritten.
+      sd._donation_await_next = true;
 
       return [
         {
@@ -659,10 +665,8 @@ const donationPaymentStep: FlowStepConfig = {
     }
 
     // Standard online-only flow
-    await ctx.supabase
-      .from('bot_sessions')
-      .update({ session_data: sd, current_step: 'await_donation_payment' })
-      .eq('id', ctx.session.id);
+    // #1714 (ACC-008): the move to the await step is made by nextAfterPrompt; a direct write here was overwritten.
+    sd._donation_await_next = true;
 
     return [
       {

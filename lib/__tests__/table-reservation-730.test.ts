@@ -34,7 +34,7 @@ describe('#730: Table Reservation type and routing', () => {
     const schedulingStep = capabilityToFirstStep('scheduling');
     expect(tableStep).not.toBe(schedulingStep);
     expect(tableStep).toBe('select_table');
-    expect(schedulingStep).toBe('select_service');
+    expect(schedulingStep).toBe('select_location'); // skipped unless 2+ locations (#1731)
   });
 
   it('registry has table_reservation flow registered', { timeout: 15000 }, async () => {
