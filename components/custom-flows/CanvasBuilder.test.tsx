@@ -1,8 +1,26 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { NodeChangeset, type NodeChange } from '@xyflow/react';
 import { FlowBuilder } from './FlowBuilder';
+import { setMessageDestination } from '@/lib/custom-flow-builder/order';
+
+// The real React Flow renders; this only records the props the canvas gives it, so a test can
+// fire its own callbacks (connect, move) the way React Flow does, through the real FlowBuilder handlers.
+const reactFlow = vi.hoisted(() => ({ props: null as null | Record<string, any>, toFlow: null as null | ((p: { x: number; y: number }) => { x: number; y: number }) }));
+vi.mock('@xyflow/react', async (original) => {
+  const actual = await original<typeof import('@xyflow/react')>();
+  return {
+    ...actual,
+    ReactFlow: (props: Record<string, any>) => { reactFlow.props = props; return React.createElement(actual.ReactFlow, props as any); },
+    // jsdom has no layout, so React Flow's screen-to-canvas conversion gives NaN; a test can supply a fixed one.
+    useReactFlow: () => {
+      const flow = actual.useReactFlow();
+      return React.useMemo(() => ({ ...flow, screenToFlowPosition: (p: { x: number; y: number }) => reactFlow.toFlow ? reactFlow.toFlow(p) : flow.screenToFlowPosition(p) }), [flow]);
+    },
+  };
+});
 
 // Rendered tests for the canvas view (#1566). The same draft, drawn as cards
 // and arrows; every action posts the existing payload shape. React Flow needs
@@ -66,7 +84,7 @@ beforeEach(() => {
     return { ok: true, json: async () => ({ flow }) };
   }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); reactFlow.toFlow = null; });
 
 async function openFlow(name = 'Food orders') {
   render(<FlowBuilder businessId="biz" businessDetails={{ name: 'Mama Nkechi' }} />);
@@ -267,7 +285,7 @@ describe('small screens (#1566 F8)', () => {
   it('offers a read-only words-editable list below lg, and the canvas only at lg and up', async () => {
     await openFlow();
     await toCanvas();
-    expect(screen.getByText(/On a phone you can read the flow and change any step’s words/)).toBeTruthy();
+    expect(screen.getByText(/On a phone you can read the flow and change any step's words/)).toBeTruthy();
     const canvasSide = screen.getByTestId('flow-canvas').closest('.hidden.lg\\:block');
     expect(canvasSide).toBeTruthy();
     const fallback = screen.getByRole('region', { name: 'Step map' });
@@ -276,5 +294,158 @@ describe('small screens (#1566 F8)', () => {
     expect(within(fallback).queryByTitle('Drag to move this step')).toBeNull();
     expect(fallback.querySelector('[data-drop-zone]')).toBeNull();
     expect(within(fallback).getByRole('button', { name: /Edit 1\./ })).toBeTruthy();
+  });
+});
+
+describe('canvas edits change exactly the right fields (#1566 F4/F5; Reviewer A on #1797)', () => {
+  const mixed = { id: 'mixed', name: 'Mixed steps', status: 'draft', greeting: 'Hi', fallback_message: 'Sorry', entry_keyword: 'MIX', start_node: 'pick',
+    tables: [{ name: 'artists', columns: [{ name: 'name', label: 'Name', type: 'text', required: true }] }],
+    editor_layout: { version: 1, positions: { pick: { x: 40, y: 40 }, msg: { x: 400, y: 40 }, q: { x: 760, y: 40 }, find: { x: 1120, y: 40 } } },
+    nodes: [
+      { id: 'pick', type: 'menu', text: 'Pick', options: [{ label: 'A', next: 'msg' }, { label: 'B', next: 'msg' }] },
+      { id: 'msg', type: 'message', text: 'Hello', next: null },
+      { id: 'q', type: 'ask', answer_type: 'text', question: 'Your name?', next: null },
+      { id: 'find', type: 'lookup', table: 'artists', prompt: 'Type a name', search_fields: ['name'], reply: '{{name}}', no_match: 'Not found', next: null },
+    ] };
+
+  beforeEach(() => {
+    dataTables = [{ id: 't-artists', name: 'artists', columns: [{ name: 'name', label: 'Name', type: 'text', required: true }], editor_schema_version: 1, updated_at: 'v0' }];
+    flows.push({ id: 'mixed', version: 1, definition: structuredClone(mixed) as unknown as Flow, published_definition: null, published_version: null });
+  });
+
+  async function save() {
+    const before = posts.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posts.slice(before).some(p => p.action === 'save')).toBe(true));
+    return structuredClone(posts.slice(before).find(p => p.action === 'save')!.definition);
+  }
+  /** Open the flow in canvas view and Save once with no change: what the builder itself sends. */
+  async function openMixed() {
+    await openFlow('Mixed steps');
+    await toCanvas();
+    await waitFor(() => expect(reactFlow.props?.onConnect).toBeTypeOf('function'));
+    return save();
+  }
+  const moves = (changes: Array<Record<string, unknown>>) => act(() => { reactFlow.props!.onNodesChange(new NodeChangeset(changes as unknown as NodeChange[])); });
+
+  it.each([
+    ['one menu button (the second)', 'step:pick', 'option-1', 'step:find', (d: any) => d.nodes[0].options[1]],
+    ['a question\'s next', 'step:q', 'next', 'step:pick', (d: any) => d.nodes[2]],
+    ['a search step\'s next', 'step:find', 'next', 'step:msg', (d: any) => d.nodes[3]],
+  ])('(a) drawing a connection from %s rewrites exactly that field', async (_label, source, sourceHandle, target, holder) => {
+    const baseline = await openMixed();
+    act(() => { reactFlow.props!.onConnect({ source, sourceHandle, target, targetHandle: null }); });
+    const saved = await save();
+    expect(holder(saved).next).toBe(target.slice('step:'.length));
+    // Put that one field back: everything else is exactly what the builder sent before.
+    holder(saved).next = holder(baseline).next;
+    expect(saved).toEqual(baseline);
+  });
+
+  it('(a) drawing a connection from a message\'s next does exactly what the list view\'s "Goes to" does', async () => {
+    const baseline = await openMixed();
+    act(() => { reactFlow.props!.onConnect({ source: 'step:msg', sourceHandle: 'next', target: 'step:q', targetHandle: null }); });
+    const saved = await save();
+    // The same draft operation as the list editor: that one next, plus the list order it keeps alongside.
+    expect(saved).toEqual(setMessageDestination(baseline, 'msg', 'q'));
+    expect(saved.nodes[1].next).toBe('q');
+    expect({ ...saved, nodes: baseline.nodes, editor_order: baseline.editor_order }).toEqual(baseline);
+    expect(saved.nodes.filter((_: unknown, i: number) => i !== 1)).toEqual(baseline.nodes.filter((_: unknown, i: number) => i !== 1));
+    expect({ ...saved.nodes[1], next: null }).toEqual(baseline.nodes[1]);
+  });
+
+  it('(a) connections to or from the start card, or from a button that does not exist, change nothing', async () => {
+    const baseline = await openMixed();
+    act(() => {
+      reactFlow.props!.onConnect({ source: 'start', sourceHandle: 'start', target: 'step:msg', targetHandle: null });
+      reactFlow.props!.onConnect({ source: 'step:msg', sourceHandle: 'next', target: 'start', targetHandle: null });
+      reactFlow.props!.onConnect({ source: 'step:pick', sourceHandle: 'option-7', target: 'step:msg', targetHandle: null });
+    });
+    expect(await save()).toEqual(baseline);
+  });
+
+  it('(b) moving a card (drag end) changes only editor_layout in what Save sends', async () => {
+    const baseline = await openMixed();
+    moves([{ id: 'step:q', type: 'position', position: { x: 700.4, y: 300.6 }, dragging: true }]);
+    expect(await save()).toEqual(baseline); // still dragging: nothing written to the draft yet
+    moves([{ id: 'step:q', type: 'position', position: { x: 760.4, y: 320.6 }, dragging: false }]);
+    const saved = await save();
+    expect(saved.editor_layout).toEqual({ version: 1, positions: { ...baseline.editor_layout.positions, q: { x: 760, y: 321 } } });
+    expect({ ...saved, editor_layout: baseline.editor_layout }).toEqual(baseline);
+  });
+
+  it('(b) an arrow-key move is saved the same way (it has no drag-stop event; Reviewer A P3)', async () => {
+    const baseline = await openMixed();
+    // What React Flow sends when a selected card is moved with an arrow key: one finished position change.
+    moves([{ id: 'step:msg', type: 'position', position: { x: 405, y: 40 }, dragging: false }]);
+    const saved = await save();
+    expect(saved.editor_layout.positions).toEqual({ ...baseline.editor_layout.positions, msg: { x: 405, y: 40 } });
+    expect({ ...saved, editor_layout: baseline.editor_layout }).toEqual(baseline);
+  });
+
+  it('(b) a cancelled drag that puts the card back, a move of the start card, or a selection, changes nothing', async () => {
+    const baseline = await openMixed();
+    moves([{ id: 'step:msg', type: 'position', position: { x: 400, y: 40 }, dragging: false }]);
+    moves([{ id: 'start', type: 'position', position: { x: 90, y: 90 }, dragging: false }]);
+    moves([{ id: 'step:q', type: 'select', selected: true }]);
+    expect(await save()).toEqual(baseline);
+  });
+
+  function dropMessage(clientX: number, clientY: number) {
+    const data: Record<string, string> = { 'application/x-waaiio-new-step': 'message' };
+    const transfer = { get types() { return Object.keys(data); }, setData() {}, getData(type: string) { return data[type] ?? ''; }, effectAllowed: 'copy', dropEffect: 'none' };
+    fireEvent.drop(screen.getByTestId('flow-canvas'), { dataTransfer: transfer, clientX, clientY });
+  }
+  // The palette add and the drop give the step a random id; compare with it replaced.
+  const withoutId = (d: any, id: string) => JSON.parse(JSON.stringify(d).split(id).join('NEW'));
+
+  it('(c) a canvas drop creates the same step as a palette add, plus its position', async () => {
+    const baseline = await openMixed();
+    fireEvent.click(screen.getAllByRole('button', { name: /Send a message/ })[0]);
+    const added = await save();
+    const clicked = added.nodes.at(-1);
+    expect(added.editor_layout).toEqual(baseline.editor_layout); // a palette add stores no position
+    cleanup(); posts = [];
+    flows = flows.map(flow => flow.id === 'mixed' ? { ...flow, version: 1, definition: structuredClone(mixed) as unknown as Flow } : flow);
+    expect(await openMixed()).toEqual(baseline);
+    // jsdom drop events carry no pointer position, so the stand-in returns a fixed canvas point.
+    reactFlow.toFlow = () => ({ x: 199.6, y: 148.6 });
+    dropMessage(300, 200);
+    const dropped = await save();
+    const node = dropped.nodes.at(-1);
+    expect(dropped.editor_layout).toEqual({ version: 1, positions: { ...baseline.editor_layout.positions, [node.id]: { x: 200, y: 149 } } });
+    expect(withoutId({ ...dropped, editor_layout: baseline.editor_layout }, node.id)).toEqual(withoutId(added, clicked.id));
+  });
+
+  it('(c) a drop whose canvas position cannot be worked out still adds the step, with no position, and Save works', async () => {
+    const baseline = await openMixed();
+    dropMessage(300, 200); // jsdom: React Flow gives NaN here
+    const dropped = await save();
+    expect(dropped.nodes).toHaveLength(baseline.nodes.length + 1);
+    expect(dropped.editor_layout).toEqual(baseline.editor_layout);
+  });
+});
+
+describe('"Not connected yet" on the canvas Then row (#1566 F3 parity; Reviewer A on #1797)', () => {
+  it('warns for message, question and search steps whose next step was removed, as the list view does', async () => {
+    const broken = { id: 'broken', name: 'Broken exits', status: 'draft', greeting: 'Hi', fallback_message: 'Sorry', entry_keyword: 'BRK', start_node: 'msg',
+      tables: [{ name: 'artists', columns: [{ name: 'name', label: 'Name', type: 'text', required: true }] }],
+      nodes: [
+        { id: 'msg', type: 'message', text: 'Hello', next: 'gone_1' },
+        { id: 'q', type: 'ask', answer_type: 'text', question: 'Your name?', next: 'gone_2' },
+        { id: 'find', type: 'lookup', table: 'artists', prompt: 'Type a name', search_fields: ['name'], reply: '{{name}}', no_match: 'Not found', next: 'gone_3' },
+        { id: 'ok', type: 'message', text: 'Fine', next: 'msg' },
+        { id: 'end', type: 'message', text: 'Bye', next: null },
+        { id: 'back', type: 'lookup', table: 'artists', prompt: 'Again', search_fields: ['name'], reply: '{{name}}', no_match: 'None', next: null },
+      ] };
+    dataTables = [{ id: 't-artists', name: 'artists', columns: [{ name: 'name', label: 'Name', type: 'text', required: true }], editor_schema_version: 1, updated_at: 'v0' }];
+    flows.push({ id: 'broken', version: 1, definition: broken as unknown as Flow, published_definition: null, published_version: null });
+    await openFlow('Broken exits');
+    await toCanvas();
+    const canvas = screen.getByTestId('flow-canvas');
+    const card = async (title: RegExp) => (await within(canvas).findByRole('heading', { name: title })).closest('.react-flow__node') as HTMLElement;
+    for (const title of [/^1\./, /^2\./, /^3\./]) expect(within(await card(title)).getByText('Not connected yet')).toBeTruthy();
+    // A real next, no next (the flow ends), and a search step with none (it returns to the start): no warning.
+    for (const title of [/^4\./, /^5\./, /^6\./]) expect(within(await card(title)).queryByText('Not connected yet')).toBeNull();
   });
 });

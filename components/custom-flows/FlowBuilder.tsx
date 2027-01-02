@@ -261,7 +261,8 @@ export function FlowBuilder({ businessId,businessDetails={},country }: Props) {
       : { id, type: 'handoff', capability: type.slice('handoff:'.length) as Extract<CustomFlowNode, { type: 'handoff' }>['capability'] };
     let next = appendBlock(draft, node);
     if (branchOf) next = { ...next, nodes: next.nodes.map(item => item.id === branchOf && item.type === 'menu' && item.options.length < 10 ? { ...item, options: [...item.options, { label: '', next: id }] } : item) };
-    if (position) next = { ...next, editor_layout: { version: 1, positions: { ...(next.editor_layout?.positions ?? {}), [id]: { x: Math.round(position.x), y: Math.round(position.y) } } } };
+    // A drop position the canvas could not work out (not finite) is left out: the server refuses it (#1566 S1).
+    if (position && Number.isFinite(position.x) && Number.isFinite(position.y)) next = { ...next, editor_layout: { version: 1, positions: { ...(next.editor_layout?.positions ?? {}), [id]: { x: Math.round(position.x), y: Math.round(position.y) } } } };
     edit(next);
     setOpenSteps([id]);
     // On a phone the new step can be far below the palette: show it and start typing.

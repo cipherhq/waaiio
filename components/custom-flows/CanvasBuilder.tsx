@@ -43,6 +43,13 @@ function summaryOf(node: CustomFlowNode): string {
   return node.text;
 }
 
+/** The list view's "Not connected yet" rule for a step's single exit (FlowMap exitFor). */
+function missingNext(draft: EditableFlow, node: CustomFlowNode, startId: string | undefined): boolean {
+  if (node.type === 'menu' || node.type === 'handoff') return false;
+  const next = node.type === 'lookup' ? node.next || startId : node.next;
+  return !!next && !draft.nodes.some(step => step.id === next);
+}
+
 /** One step card. Merchant text renders as React text nodes only (#1566 F3). */
 function StepNode({ data }: NodeProps<Node<StepData>>) {
   const { draft, node, index, startId, open, textEditable, editable } = data;
@@ -83,8 +90,10 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
     </ul>}
     {node.type === 'handoff'
       ? <p className="border-t border-gray-100 px-3 py-2 text-xs font-semibold text-amber-900 dark:border-gray-700 dark:text-amber-100">Continues in {HANDOFF_FEATURE_NAME[node.capability] ?? 'your feature'}</p>
-      : node.type !== 'menu' && <div className="relative border-t border-gray-100 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:text-gray-400">
+      : node.type !== 'menu' && <div className="relative flex items-center gap-2 border-t border-gray-100 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:text-gray-400">
         Then
+        {/* Same rule as the list view's exit pill: a next step that was removed (a lookup with none returns to the start). */}
+        {missingNext(draft, node, startId) && <span className="rounded-2xl bg-red-50 px-2 py-0.5 font-semibold text-red-700 ring-1 ring-red-200 dark:bg-red-950/50 dark:text-red-200 dark:ring-red-800">Not connected yet</span>}
         <Handle type="source" id="next" position={Position.Right} isConnectable={editable}
           className="!-right-1 !h-3 !w-3 !border-2 !border-white !bg-brand-300 dark:!border-gray-900" style={{ position: 'absolute', top: '50%' }} />
       </div>}
@@ -184,11 +193,20 @@ function Canvas({ draft, editable, textEditable = editable, busy = false, openSt
     }}>
     <ReactFlow
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} fitView
-      onNodesChange={(changes => setNodes(current => changes.applyTo(current))) satisfies OnNodesChange<Node>}
-      onNodeDragStop={(_, node) => {
-        if (!canEdit || node.id === START_ID) return;
-        onLayoutChange?.({ ...positions, [stepIdOf(node.id)]: { x: Math.round(node.position.x), y: Math.round(node.position.y) } });
-      }}
+      onNodesChange={(changes => {
+        setNodes(current => changes.applyTo(current));
+        // A finished move (the end of a drag, or an arrow-key move, which has no drag-stop event)
+        // is saved to the draft. A cancelled drag puts cards back where they were, so nothing changes.
+        if (!canEdit) return;
+        const moved: Record<string, { x: number; y: number }> = {};
+        for (const change of changes) {
+          if (change.type !== 'position' || change.dragging !== false || !change.position || change.id === START_ID) continue;
+          const id = stepIdOf(change.id);
+          const to = { x: Math.round(change.position.x), y: Math.round(change.position.y) };
+          if (positions[id]?.x !== to.x || positions[id]?.y !== to.y) moved[id] = to;
+        }
+        if (Object.keys(moved).length > 0) onLayoutChange?.({ ...positions, ...moved });
+      }) satisfies OnNodesChange<Node>}
       onConnect={(connection: Connection) => {
         if (!canEdit || !connection.source || !connection.target || connection.source === START_ID || connection.target === START_ID) return;
         onConnectStep?.(stepIdOf(connection.source), connection.sourceHandle ?? 'next', stepIdOf(connection.target));
@@ -220,7 +238,7 @@ export function CanvasBuilder(props: CanvasProps) {
     {/* Below lg: read the flow and change any step's words; the existing map, structure locked. */}
     <div className="lg:hidden space-y-3">
       <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-brand-800 dark:bg-brand-900/40 dark:text-brand-100">
-        On a phone you can read the flow and change any step’s words. To move cards and draw connections, open it on a computer.
+        On a phone you can read the flow and change any step&apos;s words. To move cards and draw connections, open it on a computer.
       </p>
       {/* The one editor instance renders in the shared panel below, so no id exists twice. */}
       <FlowMap draft={draft} editable={false} textEditable={textEditable} busy={busy} openSteps={openSteps}
