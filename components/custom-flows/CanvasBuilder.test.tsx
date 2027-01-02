@@ -174,6 +174,16 @@ describe('canvas cards and connections (#1566 F2/F3/F12)', () => {
     await waitFor(() => expect(canvas.querySelector('[data-id="start-edge"]')).toBeTruthy());
     expect(canvas.querySelector('[data-id="__start__-next"]')).toBeTruthy();
   });
+  it('warns on a button whose step was removed, as the list view does (Codex P2 on #1797)', async () => {
+    flows[0].definition.nodes[0] = { ...flows[0].definition.nodes[0], options: [{ label: 'Order', next: 'order' }, { label: 'Gone', next: 'deleted_step' }] } as typeof food.nodes[0];
+    await openFlow();
+    await toCanvas();
+    const canvas = screen.getByTestId('flow-canvas');
+    const options = await within(canvas).findByRole('list', { name: /Options for/ });
+    const gone = within(options).getByText('Gone').closest('li')!;
+    expect(within(gone).getByText('Not connected yet')).toBeTruthy();
+    expect(within(within(options).getByText('Order').closest('li')!).queryByText('Not connected yet')).toBeNull();
+  });
   it('shows the empty-keyword wording on the start card', async () => {
     await openFlow('No word yet');
     await toCanvas();

@@ -75,7 +75,8 @@ function StepNode({ data }: NodeProps<Node<StepData>>) {
       {node.options.length === 0 && <li className="text-xs italic text-gray-500 dark:text-gray-400">No buttons yet</li>}
       {node.options.map((option, optionIndex) => <li key={optionIndex} className="relative flex items-center gap-2 pr-3 text-xs">
         <span className="max-w-full break-words rounded-2xl bg-white px-2 py-0.5 font-medium text-[#00796B] ring-1 ring-gray-200 dark:bg-gray-900 dark:text-[#53BDEB] dark:ring-gray-600">{option.label.trim() || 'Untitled button'}</span>
-        {!option.next && <span className="rounded-2xl bg-red-50 px-2 py-0.5 font-semibold text-red-700 ring-1 ring-red-200 dark:bg-red-950/50 dark:text-red-200 dark:ring-red-800">Not connected yet</span>}
+        {/* Same rule as the list view's destination pill: no destination, or one whose step was removed. */}
+        {!draft.nodes.some(step => step.id === option.next) && <span className="rounded-2xl bg-red-50 px-2 py-0.5 font-semibold text-red-700 ring-1 ring-red-200 dark:bg-red-950/50 dark:text-red-200 dark:ring-red-800">Not connected yet</span>}
         <Handle type="source" id={`option-${optionIndex}`} position={Position.Right} isConnectable={editable}
           className="!-right-4 !h-3 !w-3 !border-2 !border-white !bg-brand-300 dark:!border-gray-900" style={{ position: 'absolute', top: '50%' }} />
       </li>)}
