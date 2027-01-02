@@ -445,7 +445,9 @@ export class FlowExecutor {
       && (isBackWord || step.reshowAfterBack?.(ctx) === true);
 
     // Check if step should be skipped (override or programmatic)
-    const shouldSkip = override?.action === 'skip'
+    // A step may limit when a merchant's Skip applies (allowSkipOverride), on the reply turn as on the
+    // advance into it, so a reply typed at that step is never dropped by the Skip.
+    const shouldSkip = (override?.action === 'skip' && (!step.allowSkipOverride || await step.allowSkipOverride(ctx)))
       || (!reshownByBack && override?.action !== 'require' && step.skipIf && await step.skipIf(ctx));
     _fmark('skip_check');
 

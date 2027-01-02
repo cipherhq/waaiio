@@ -297,13 +297,25 @@ describe('waitlist_collect_name overrides saved by the flow editor (flow_type "w
     expect(s.current_step).toBe('waitlist_collect_name');
   });
 
-  // Owner decision (2027-01-02): a Skip is honoured only when the name is already known.
+  // Owner decision (2027-01-01): a Skip is honoured only when the name is already known.
   it('"skip" with no known name: the name question is asked as usual, with no "undefined" and no entry yet', async () => {
     const s = await tapJoin([{ flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'skip' }]);
     expect(bodies().filter(b => b.includes(nameAsk))).toHaveLength(1);
     expect(bodies().some(b => b.includes('undefined'))).toBe(false);
     expect(s.current_step).toBe('waitlist_collect_name');
     expect(waitlistInserts).toEqual([]);
+  });
+
+  it('"skip" with no known name, on the reply turn: the name the customer types is enrolled (reviewer B 8297280699)', async () => {
+    const s = await tapJoin([{ flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'skip' }]);
+    expect(s.current_step).toBe('waitlist_collect_name');
+    const biz = { ...freshBusiness(), id: s.business_id as string };
+    const rows = [{ business_id: s.business_id, flow_type: 'waitlist', step_id: 'waitlist_collect_name', action: 'skip' }];
+    const executor = new FlowExecutor(buildExecutorSupabase(rows) as any, buildSender() as any, {} as any, {} as any);
+    await executor.execute('+2341234567890', 'Ada Lovelace', s as any, biz as any);
+    expect(waitlistInserts).toEqual([expect.objectContaining({ customer_name: 'Ada Lovelace', status: 'waiting' })]);
+    expect(bodies().some(b => b.includes("You're on the waitlist, Ada Lovelace"))).toBe(true);
+    expect(bodies().some(b => b.includes('undefined'))).toBe(false);
   });
 
   it('"skip" with the name already known: the question is skipped and the customer is enrolled under that name', async () => {

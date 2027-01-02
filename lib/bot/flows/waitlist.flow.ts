@@ -54,7 +54,7 @@ const waitlistJoinStep: FlowStepConfig = {
 const waitlistCollectNameStep: FlowStepConfig = {
   id: 'waitlist_collect_name',
 
-  // Owner decision (2027-01-02, #1788): a merchant's "skip" on this step is honoured only when the
+  // Owner decision (2027-01-01, #1788): a merchant's "skip" on this step is honoured only when the
   // customer's name is already known (from this chat or their profile). Otherwise the name question
   // is asked as usual, so the confirmation and the waitlist entry always have a name.
   async allowSkipOverride(ctx: FlowContext) {
