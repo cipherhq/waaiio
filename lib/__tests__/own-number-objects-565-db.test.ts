@@ -33,7 +33,9 @@ const ROLLBACK = rollbackFile('565-own-number-objects-rollback.sql');
 // M612 replaces own_number_refresh and adds private.own_number_moves, which reads own_number_audit.
 // M711 rewrites the M647/M651 prepare chain in place and drops its superseded overloads, which
 // M651's own rollback grants EXECUTE on, so M711's rollback runs before it (#1608@r6 S3.1c).
-const LATER_ROLLBACKS = rollbackFile('711-customer-fee-web-shop-card-rollback.sql')
+// M723 (Waaiio Pay) rewrites cancel_stale_order_atomic in place, which M640's and M595's rollbacks check, so it goes first.
+const LATER_ROLLBACKS = rollbackFile('723-waaiio-pay-table-bills-rollback.sql')
+  + rollbackFile('711-customer-fee-web-shop-card-rollback.sql')
   + rollbackFile('651-web-bank-provider-credential-fence-rollback.sql')
   + rollbackFile('650-web-bank-proof-maintenance-rollback.sql')
   + rollbackFile('647-web-bank-service-authority-rollback.sql')
