@@ -1,0 +1,1400 @@
+{
+ "applied_as": "one-whole-file-statement",
+ "changes": [
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.orders.table_accepted_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.orders.table_accepted_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.orders.table_bill_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.orders.table_orderer_first_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.table_bill_payments.bill_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.table_bill_payments.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.table_bill_payments.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.table_bill_payments.hold_expires_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.table_bill_payments.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.table_bill_payments.mode",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.table_bill_payments.paid_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.table_bill_payments.payer_first_name",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "text"
+   },
+   "after_sha256": "1d31b5af7b72e1e43262f37b50282a4bca396668c9d24cbf87b83ae100925216",
+   "identity": "column:public.table_bill_payments.payer_phone",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.table_bill_payments.payment_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.table_bill_payments.refunded_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.table_bill_payments.released_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "a5dfc3a436ba248191929217eeb8faa08bfb02ecef4b6ba89981b2b0d22e7316",
+   "identity": "column:public.table_bill_payments.share_amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'held'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "110ba712c4908da0ace7557e10a58ec008099d8fc969314e151c11b063a0a7bf",
+   "identity": "column:public.table_bill_payments.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.table_bill_payments.tip_amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.table_bills.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.table_bills.closed_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.table_bills.closed_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.table_bills.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.table_bills.opened_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.table_bills.opened_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.table_bills.paid_amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.table_bills.seating_resource_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "'open'::text",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "ae77b74a9809832fdae199d216b8693e0fa261919d9bf814220938c394b56d02",
+   "identity": "column:public.table_bills.status",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "0",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "numeric(20,2)"
+   },
+   "after_sha256": "51bdb67a19b0cc6b26705fb77d33307bc469dfb53b703e9e6bc55fb2525f1778",
+   "identity": "column:public.table_bills.total_amount",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.table_codes.business_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "now()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "03644eced6a7eaaaabbff0b34a0df8e9e349831acf388a4612a095f9f9cfaf5f",
+   "identity": "column:public.table_codes.created_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "uuid"
+   },
+   "after_sha256": "6753510ebd3ffda935e9e32e81c21dff52d0fa3aca516dbd2b07fbfc382071cb",
+   "identity": "column:public.table_codes.created_by",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "gen_random_uuid()",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "efcf5c768bde6718ea5310aefd42725602962afe5bc7b36464b82d114617028f",
+   "identity": "column:public.table_codes.id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": "true",
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "boolean"
+   },
+   "after_sha256": "489fd649ed31db7c41d00ca75bea95bff10cee2d9e55ccce79a3d8bfad16b07b",
+   "identity": "column:public.table_codes.is_active",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": false,
+    "type": "timestamp with time zone"
+   },
+   "after_sha256": "8c7417b8116b7705685261c2863d063700a4e464840751bd42c937573552cbb9",
+   "identity": "column:public.table_codes.replaced_at",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "uuid"
+   },
+   "after_sha256": "9613253f5447cfc2d205223b3473da5b38c70415e0197a618439b15ba03349d7",
+   "identity": "column:public.table_codes.seating_resource_id",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [],
+    "default": null,
+    "generated": "",
+    "identity": "",
+    "notnull": true,
+    "type": "text"
+   },
+   "after_sha256": "efaf803629593c5cf0f1ad4d63cccbc3dfdb7a7a5b6496b59199a9d6ffc85358",
+   "identity": "column:public.table_codes.token",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (table_bill_id IS NULL AND table_orderer_first_name IS NULL AND table_accepted_at IS NULL AND table_accepted_by IS NULL OR table_bill_id IS NOT NULL AND payment_due IS NULL AND (table_orderer_first_name IS NULL OR char_length(table_orderer_first_name) >= 1 AND char_length(table_orderer_first_name) <= 60) AND (table_accepted_by IS NULL OR table_accepted_at IS NOT NULL))",
+    "validated": true
+   },
+   "after_sha256": "1e5442aafbd2ba59cfb6cce95419197b6c3e077cbaad0948b22c89c6055b9b99",
+   "identity": "constraint:public.orders.orders_table_bill_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (table_bill_id, business_id) REFERENCES table_bills(id, business_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "cccbe61c126a36b22acdbbc34980eb1b01b82581036619df71acf9b87a266905",
+   "identity": "constraint:public.orders.orders_table_bill_fk_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (bill_id, business_id) REFERENCES table_bills(id, business_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "613935e03b875d56256c9bcaab7feb7ec3c75234a43a2d4a3d3b24a7fcdfbad5",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_bill_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status <> 'held'::text OR hold_expires_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "5839da15c78e0037635d1dea2f44bb062e438c1d94221f3faf654376367b9410",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_hold_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (mode = ANY (ARRAY['my_items'::text, 'equal_split'::text, 'whole_bill'::text, 'custom_amount'::text]))",
+    "validated": true
+   },
+   "after_sha256": "25315bee4700561e2461be6e53ac785505a6653aa2db38604cde5193c26ab98b",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_mode_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (payer_first_name IS NULL OR char_length(payer_first_name) >= 1 AND char_length(payer_first_name) <= 60)",
+    "validated": true
+   },
+   "after_sha256": "240673a77cf03d1bcbf88bb2dea4bd178897a88193bd2a45628e791a6f173cc6",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_name_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status <> ALL (ARRAY['paid'::text, 'refunded'::text])) OR payment_id IS NOT NULL AND paid_at IS NOT NULL)",
+    "validated": true
+   },
+   "after_sha256": "66f360960bcb8aaacd8a5063f0473a9634c43f70afabbb13fa9684c065d8d9d1",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_paid_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "c890103f07ee60287bc23ef22e578a9b60f6f14c458131a4fd301c54af6f1c1f",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_payment_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (payment_id)",
+    "validated": true
+   },
+   "after_sha256": "c7644a99603a99f51b06b2fa415ff77ab6637909c9ef2748f3809ead81f1fe19",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (payer_phone IS NULL OR payer_phone ~ '^\\+[1-9][0-9]{6,14}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "32017cf6512b8e5937a9e42c954aa460aa96c4d46db1e5f1eb94e6dc5d2053bd",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_phone_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (share_amount > 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "c2ff45fd91290708031044fbfe49f098e7c467d426d341d99d353c98358b2efe",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_share_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['held'::text, 'paid'::text, 'released'::text, 'refunded'::text]))",
+    "validated": true
+   },
+   "after_sha256": "1583e15b9f47481d69001c50ccd4d2a19340bc0df61f64368785b8b5f9cf4136",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_status_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (tip_amount >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "18a10a1937812224f1185f4a7e787fc87db4626a048f7fa2113f0f0049b0dde7",
+   "identity": "constraint:public.table_bill_payments.table_bill_payments_tip_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "ab19c7f7a16c3250e5e6f7358f71ba405d734b216fbaa496a7d484c6f25a7d43",
+   "identity": "constraint:public.table_bills.table_bills_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK ((status = 'open'::text) = (closed_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "d67548259f84e904682a808cd2e00fc29f3e158b7a5a92adec093bf2973093c3",
+   "identity": "constraint:public.table_bills.table_bills_closed_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (id, business_id)",
+    "validated": true
+   },
+   "after_sha256": "f68e6e23befc8d82b658a3396fc80a8f463607b044441965174f6cfb33fb5517",
+   "identity": "constraint:public.table_bills.table_bills_id_business_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (paid_amount >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "7eb1a067a7e77ef214795a3e888f731f6eb826231841a9de9daa61d3d13da2c4",
+   "identity": "constraint:public.table_bills.table_bills_paid_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (paid_amount <= total_amount)",
+    "validated": true
+   },
+   "after_sha256": "e4ac27da0ae2bc8b98bd4fa73b9234f58c5ddb38833b247c5c92856254a9f278",
+   "identity": "constraint:public.table_bills.table_bills_paid_le_total_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.table_bills.table_bills_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (status = ANY (ARRAY['open'::text, 'paid'::text, 'settled_at_counter'::text, 'closed_unpaid'::text]))",
+    "validated": true
+   },
+   "after_sha256": "f7474475500e3454d0c1ffe07c57f01a41a635f0d3c4a3edf8913afbc10fe8d6",
+   "identity": "constraint:public.table_bills.table_bills_status_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (seating_resource_id, business_id) REFERENCES seating_resources(id, business_id) ON DELETE RESTRICT",
+    "validated": true
+   },
+   "after_sha256": "1e0c89ecf4d538b9910e50f0f2c8c7773c8a628cab98dd8d0fa3762eadc14fd5",
+   "identity": "constraint:public.table_bills.table_bills_table_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (total_amount >= 0::numeric)",
+    "validated": true
+   },
+   "after_sha256": "e2c8bbf0d490811a74655bceb866cf702d75afb3205a585341e6c8c67624111f",
+   "identity": "constraint:public.table_bills.table_bills_total_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (business_id) REFERENCES businesses(id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "599b555b0623c7fac3c77b88ecb6c26d33d87e0c63320beb83966ecc4cf8d1a7",
+   "identity": "constraint:public.table_codes.table_codes_business_id_fkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "PRIMARY KEY (id)",
+    "validated": true
+   },
+   "after_sha256": "ceeed3e1b6b0f71197286468986349d099d90ea1af0bc7dc10eec8147ca0bd38",
+   "identity": "constraint:public.table_codes.table_codes_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (is_active = (replaced_at IS NULL))",
+    "validated": true
+   },
+   "after_sha256": "1b1f4a787a54b49c4d8e3c9e7e9e78cec7193e70cb69c34db2ce7b92dbddc2a1",
+   "identity": "constraint:public.table_codes.table_codes_replaced_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "FOREIGN KEY (seating_resource_id, business_id) REFERENCES seating_resources(id, business_id) ON DELETE CASCADE",
+    "validated": true
+   },
+   "after_sha256": "d746980d1952aad0a7539033235a81775614dbe882123fec361a2261b2ead6d9",
+   "identity": "constraint:public.table_codes.table_codes_table_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "CHECK (token ~ '^[A-Za-z0-9_-]{22,64}$'::text)",
+    "validated": true
+   },
+   "after_sha256": "d18bca97183fd8327dc51650d3fdb762e7839daff8f2b768908804d59d34ba8c",
+   "identity": "constraint:public.table_codes.table_codes_token_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "deferrable": false,
+    "deferred": false,
+    "definition": "UNIQUE (token)",
+    "validated": true
+   },
+   "after_sha256": "f4f726efef5b77457d066827ae954a6966cb65929017d5fe5302858de52ec936",
+   "identity": "constraint:public.table_codes.table_codes_token_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "67a9a2ff17d0d34ac61326f6acc1edfa926a3b1762bc2db2aaa62dd2c7a0ccf5",
+    "config": [
+     "search_path=\"\""
+    ],
+    "definer": false,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "74585cae3617e55fc4465b07a08113ff9642d1553db97df6cc5de3c56f42f953",
+   "identity": "function:private.orders_table_fields_guard_723()",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "p_order_id uuid",
+    "body_sha256": "117473d05824c8503520bc87e7bc74915d114fc7cd8bdba42b46146e464dfc90",
+    "config": [
+     "search_path=public"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "jsonb",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "d18e3a2043ab98d76bb8c1dc7aaf729130b7ba5e27577ad81769d62a6de994e5",
+   "identity": "function:public.cancel_stale_order_atomic(p_order_id uuid)",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "EXECUTE"
+     }
+    ],
+    "arguments": "",
+    "body_sha256": "68549da0458198090b0c4708a11ec8021f3110cf64799f4f97606c9ba9bc785a",
+    "config": [
+     "search_path=public, extensions"
+    ],
+    "definer": true,
+    "kind": "f",
+    "language": "plpgsql",
+    "leakproof": false,
+    "owner": "postgres",
+    "parallel": "u",
+    "returns": "trigger",
+    "strict": false,
+    "volatility": "v"
+   },
+   "after_sha256": "3d66458dd172c5b4169c7773d9fb9334eb2023bce2e3c132fa22e7d5c06f1920",
+   "identity": "function:public.capture_merchant_notification()",
+   "operation": "modify"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX orders_table_bill_idx_723 ON public.orders USING btree (table_bill_id) WHERE (table_bill_id IS NOT NULL)",
+    "predicate": "(table_bill_id IS NOT NULL)",
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "48863502f2e4948b0c1e5d614fc0c9a86bb78aa101b8c8b490368868bdfd2aa0",
+   "identity": "index:public.orders.orders_table_bill_idx_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX seating_resources_id_business_723 ON public.seating_resources USING btree (id, business_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "55bfa4fb7fc4267d5500d719a952c725fc1b548c249783f327a07bb35bb832f8",
+   "identity": "index:public.seating_resources.seating_resources_id_business_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX table_bill_payments_bill_723 ON public.table_bill_payments USING btree (bill_id, status)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "d4e6560c83decf27e9b1a3c5e0718cfc7d0e82c60cc613c58d6cba03e6bfad6c",
+   "identity": "index:public.table_bill_payments.table_bill_payments_bill_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX table_bill_payments_business_723 ON public.table_bill_payments USING btree (business_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "f522ab395ef3bbbc3a6a49ba48ed4415eb0caa13f75dc595f7ec683e63c1153a",
+   "identity": "index:public.table_bill_payments.table_bill_payments_business_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_bill_payments_payment_id_key ON public.table_bill_payments USING btree (payment_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "559844e3c4be4eb767414f4ce0c2191f4db412e0cb6d4d7b4d87115e5691a15d",
+   "identity": "index:public.table_bill_payments.table_bill_payments_payment_id_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_bill_payments_pkey ON public.table_bill_payments USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "8df57ebd802cb68354a5b80f4dee863c26f49e834309ba988add2c7297283df2",
+   "identity": "index:public.table_bill_payments.table_bill_payments_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX table_bills_business_status_723 ON public.table_bills USING btree (business_id, status)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "71082de9d54f6fabd7deb420fae431a071116d86c3a84b4ce41b844be959bedd",
+   "identity": "index:public.table_bills.table_bills_business_status_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_bills_id_business_723 ON public.table_bills USING btree (id, business_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "e086ade6f417890361ec31fe4d6f38419c74b2b5e093bd8b0cdbd837186529d1",
+   "identity": "index:public.table_bills.table_bills_id_business_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_bills_one_open_723 ON public.table_bills USING btree (seating_resource_id) WHERE (status = 'open'::text)",
+    "predicate": "(status = 'open'::text)",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "b1c9e4564364069c641f85868316847f07a2f90f81fd581e41458eadad8e6971",
+   "identity": "index:public.table_bills.table_bills_one_open_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_bills_pkey ON public.table_bills USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "ff46f8b1816d3a6981aaff20fc3e611711976896c564d3d11ef2596b0a69e29e",
+   "identity": "index:public.table_bills.table_bills_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE INDEX table_codes_business_723 ON public.table_codes USING btree (business_id)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": false,
+    "valid": true
+   },
+   "after_sha256": "f17ab74bd6a68c08124e5bf7204268ca55ac2af66d90059fe03e78265de276dc",
+   "identity": "index:public.table_codes.table_codes_business_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_codes_one_active_723 ON public.table_codes USING btree (seating_resource_id) WHERE is_active",
+    "predicate": "is_active",
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "0ed9733044a4382f5928b2b4b83dfd5265f4595446d06d2860aa7798eaf279f8",
+   "identity": "index:public.table_codes.table_codes_one_active_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_codes_pkey ON public.table_codes USING btree (id)",
+    "predicate": null,
+    "primary": true,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "03f2233c9aea72b79bac763b0df51263415b165f9f533ca65dc108152269795a",
+   "identity": "index:public.table_codes.table_codes_pkey",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE UNIQUE INDEX table_codes_token_key ON public.table_codes USING btree (token)",
+    "predicate": null,
+    "primary": false,
+    "ready": true,
+    "unique": true,
+    "valid": true
+   },
+   "after_sha256": "5205c7f32272b2680ce54db3334637f8893dbc95ef62ed8144f029963781ff7d",
+   "identity": "index:public.table_codes.table_codes_token_key",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "has_admin_role(ARRAY['admin'::text, 'support'::text, 'operations'::text])",
+    "with_check": null
+   },
+   "after_sha256": "643cc8d9bf62bafc1e7e090d9136665689a119b29d78a16e3ebc2b87b9aa9ff8",
+   "identity": "policy:public.table_bill_payments.table_bill_payments_admin_read_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = ( SELECT auth.uid() AS uid))))",
+    "with_check": null
+   },
+   "after_sha256": "50b40518b85473c212b4317abf4ba1f11d0c3eeac2574facc5211f92133fbcf4",
+   "identity": "policy:public.table_bill_payments.table_bill_payments_owner_read_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "has_admin_role(ARRAY['admin'::text, 'support'::text, 'operations'::text])",
+    "with_check": null
+   },
+   "after_sha256": "643cc8d9bf62bafc1e7e090d9136665689a119b29d78a16e3ebc2b87b9aa9ff8",
+   "identity": "policy:public.table_bills.table_bills_admin_read_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = ( SELECT auth.uid() AS uid))))",
+    "with_check": null
+   },
+   "after_sha256": "50b40518b85473c212b4317abf4ba1f11d0c3eeac2574facc5211f92133fbcf4",
+   "identity": "policy:public.table_bills.table_bills_owner_read_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "has_admin_role(ARRAY['admin'::text, 'support'::text, 'operations'::text])",
+    "with_check": null
+   },
+   "after_sha256": "643cc8d9bf62bafc1e7e090d9136665689a119b29d78a16e3ebc2b87b9aa9ff8",
+   "identity": "policy:public.table_codes.table_codes_admin_read_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "command": "SELECT",
+    "permissive": "PERMISSIVE",
+    "roles": [
+     "authenticated"
+    ],
+    "using": "(business_id IN ( SELECT b.id\n   FROM businesses b\n  WHERE (b.owner_id = ( SELECT auth.uid() AS uid))))",
+    "with_check": null
+   },
+   "after_sha256": "50b40518b85473c212b4317abf4ba1f11d0c3eeac2574facc5211f92133fbcf4",
+   "identity": "policy:public.table_codes.table_codes_owner_read_723",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "890b604e5ab80ec64b13a4dfa0655515f80bd8d890de1308ea4630371c5c9ec6",
+   "identity": "table:public.table_bill_payments",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "890b604e5ab80ec64b13a4dfa0655515f80bd8d890de1308ea4630371c5c9ec6",
+   "identity": "table:public.table_bills",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "acl": [
+     {
+      "grantable": false,
+      "grantee": "authenticated",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "DELETE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "INSERT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "MAINTAIN"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "REFERENCES"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRIGGER"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "TRUNCATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "postgres",
+      "grantor": "postgres",
+      "privilege": "UPDATE"
+     },
+     {
+      "grantable": false,
+      "grantee": "service_role",
+      "grantor": "postgres",
+      "privilege": "SELECT"
+     }
+    ],
+    "force_rls": false,
+    "kind": "r",
+    "owner": "postgres",
+    "rls": true,
+    "view": null
+   },
+   "after_sha256": "890b604e5ab80ec64b13a4dfa0655515f80bd8d890de1308ea4630371c5c9ec6",
+   "identity": "table:public.table_codes",
+   "operation": "add"
+  },
+  {
+   "after": {
+    "definition": "CREATE TRIGGER orders_table_fields_guard_723 BEFORE INSERT OR UPDATE OF table_bill_id, table_orderer_first_name, table_accepted_at, table_accepted_by ON orders FOR EACH ROW EXECUTE FUNCTION private.orders_table_fields_guard_723()",
+    "enabled": "O"
+   },
+   "after_sha256": "d247482ea29356a0d9fc88938e2a6d02878debcd3a5c8118c94773b6bc90e696",
+   "identity": "trigger:public.orders.orders_table_fields_guard_723",
+   "operation": "add"
+  }
+ ],
+ "migration": "723_waaiio_pay_table_bills.sql",
+ "migration_sha256": "e14a7235134657b30a7f0133cd48e5d48785d51adf11b9a8f021b237309bcfd8",
+ "postgres_major": 17,
+ "query_sha256": "5a2182832965f380f8ff6787a75e996640650168f16ecb75ed2d65696d1c0efb",
+ "schema_version": 1
+}
