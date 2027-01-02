@@ -72,6 +72,7 @@ import { handleChatHandoff as _handleChatHandoff, handleChatStart as _handleChat
 import { handleCardPinStep as _handleCardPinStep } from './handlers/saved-cards';
 import { STRIPE_PIN_NOT_NOW_PREFIX } from '@/lib/payments/stripe-pin-not-now';
 import { cardPinChatRefused, isAwaitingCardPin, isPhoneBlockedByShop } from './card-pin-guard';
+import { holdsMoneyInProgress } from './money-in-progress';
 import { handleRefundRequest as _handleRefundRequest } from './handlers/refund-request';
 import { deriveReentryProvenance } from './reentry-context';
 
@@ -3401,14 +3402,12 @@ export class BotService {
                 .eq('bot_session_id', existingBiz.id).in('status', ['open', 'pending']);
               return !error && count === 0;
             };
-            // An unfinished cart (the ordering flow's session_data.cart, an array of items) or a pending
-            // saved-card PIN step is kept too: money in progress held only in the session, so that row
-            // gets the guidance reply, as before.
-            const cartInProgress = Array.isArray(existingBiz.session_data?.cart) && (existingBiz.session_data.cart as unknown[]).length > 0;
+            // Money in progress held only in the session (a cart, a card PIN, a payment or transfer awaiting
+            // proof, a deposit, a refund or a saved-card charge; see lib/bot/money-in-progress.ts) keeps the
+            // row too, so it gets the guidance reply, as before.
             const unbindableShared = existingLive && !!sharedConversation
               && existingBiz.session_data?._inbound_channel_id == null
-              && !cartInProgress
-              && !isAwaitingCardPin(existingBiz)
+              && !holdsMoneyInProgress(existingBiz)
               && await sessionHasNoLinkedWork(this.supabase, existingBiz.id, businessId, from)
               && await noOpenStaffChat();
             if (existingLive && !unbindableShared) {

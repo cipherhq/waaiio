@@ -12,6 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { createPgSupabase } from './helpers/pg-supabase';
 import { merchantEntryPrefill } from '@/lib/whatsapp/prefill-messages';
 import type { BotSession } from '@/lib/bot/bot-types';
+import { MONEY_KEYS, MONEY_STEPS } from '@/lib/bot/money-in-progress';
+import { PAYMENT_WAITING_STEPS } from '@/lib/payments/stale-button-parser';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const URL = process.env.TEST_DATABASE_URL;
@@ -1724,9 +1726,9 @@ describe('verified global My Account shortcut and historical session recovery', 
 
 describe('#1790: a live chat the shared number cannot select', () => {
   /** A live chat with the shop, written without the shared number's stamp (or with another one). */
-  const unstamped = (shop: Shop, from: string, data: Record<string, unknown> = {}) => one<string>(`INSERT INTO bot_sessions
+  const unstamped = (shop: Shop, from: string, data: Record<string, unknown> = {}, step = 'select_capability') => one<string>(`INSERT INTO bot_sessions
     (whatsapp_number, business_id, current_step, session_data, is_active, expires_at)
-    VALUES ($1, $2, 'select_capability', $3, true, now() + interval '10 minutes') RETURNING id`, [from, shop.id, JSON.stringify(data)]);
+    VALUES ($1, $2, $4, $3, true, now() + interval '10 minutes') RETURNING id`, [from, shop.id, JSON.stringify(data), step]);
   const rowCount = (id: string) => one<number>('SELECT count(*)::int FROM bot_sessions WHERE id = $1', [id]);
 
   it('with no stamp and nothing linked: it is freed, and the code opens a new chat stamped with this number', async () => {
@@ -1781,6 +1783,35 @@ describe('#1790: a live chat the shared number cannot select', () => {
     const old = await unstamped(shop, from, { _awaiting_card_pin: true });
     await text(SHARED, from, shop.code);
     expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: { _awaiting_card_pin: true } }]);
+  });
+
+  it('waiting for a bank-transfer proof: it is kept as it was, so the proof can still be sent', async () => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code);
+    const data = { bank_transfer_reference: 'TRF-1790', bank_transfer_amount: 5000, _awaiting_transfer_proof: true };
+    const old = await unstamped(shop, from, data, 'await_invoice_payment');
+    await text(SHARED, from, shop.code);
+    expect(await q('SELECT is_active, current_step, session_data FROM bot_sessions WHERE id = $1', [old]))
+      .toEqual([{ is_active: true, current_step: 'await_invoice_payment', session_data: data }]);
+  });
+
+  // Every money key (lib/bot/money-in-progress.ts), each on an ordinary step so the key alone keeps the row.
+  it.each(MONEY_KEYS.filter((key) => key !== '_awaiting_transfer_proof'))('holding money in progress under %s: it is kept as it was', async (key) => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code);
+    const data = { [key]: key.startsWith('refund_') ? ['p1'] : 'x-1790' };
+    const old = await unstamped(shop, from, data);
+    await text(SHARED, from, shop.code);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: data }]);
+  });
+
+  // Every payment-waiting step, with no money key, so the step alone keeps the row.
+  it.each([...PAYMENT_WAITING_STEPS, ...MONEY_STEPS])('at the money step %s: it is kept as it was', async (step) => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code);
+    const old = await unstamped(shop, from, {}, step);
+    await text(SHARED, from, shop.code);
+    expect(await q('SELECT is_active, current_step FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, current_step: step }]);
   });
 
   it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before gets the guidance, not silence', async () => {
