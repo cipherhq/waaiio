@@ -1330,6 +1330,9 @@ export class FlowExecutor {
         if (!await this.persistConversationLog(session, session.conversation_log || [])) return;
         await this.sendMessages(from, messages, undefined, tCtx, sender);
         if (nextStepId==='process_order') await this.maybeSendDvaCheckoutHint(session,ctx,from);
+        // #1819: the prompt finished the transaction, so the what's-next menu follows now
+        // (current_step becomes post_completion); next() of this step is never run.
+        if (nextStep.completesFlow?.(ctx)) await this.showPostCompletionMenu(from, session, ctx, tCtx, sender);
       }
     });
   }
