@@ -18,6 +18,7 @@ import { createWhatsAppUser, findUserByPhone, isReservedEmailDomain } from './sh
 import { initializePayment } from './shared/payment';
 import { validatePromoForCheckout } from '@/lib/promotions/checkout-eligibility';
 import { clearBookingPromo, findCheckoutPromo, isPromoDeclineCode, isPromoEntryPostback, isPromoTap, promoEntryPrompt, resolvePromoEntryPostback } from './shared/checkout-promo-navigation';
+import { repeatSessionData } from './shared/navigation';
 import { buildListItem, truncTitle } from '../utils/truncate';
 import { savedPaymentAdapter } from '@/lib/payments/saved-payment-adapter';
 import { resolveRuntimeDeposit } from '@/lib/payments/deposit-amount-authority';
@@ -1364,6 +1365,8 @@ export const schedulingFlow: FlowDefinition = {
         return {
           valid: true,
           data: {
+            // A real pick is never a cancel: drop any flag left from earlier in the chat (#1791)
+            _action: undefined,
             _class_session_id: session.id,
             date: session.date,
             time: session.start_time.slice(0, 5),
@@ -3309,6 +3312,12 @@ export const schedulingFlow: FlowDefinition = {
       async validate(input: string, ctx: FlowContext): Promise<ValidationResult> {
         const response = input.toLowerCase();
         if ((response === 'cancel' || response === 'go_back') || response === 'no') {
+          // #1791: back on the summary after the booking was created (Back from payment): cancel that pending booking
+          // with the payment step's guarded cancel before next() clears its reference; a booking payment confirmed is kept.
+          if (ctx.session.session_data.booking_id) {
+            const createBooking = schedulingFlow.steps.find(s => s.id === 'create_booking')!;
+            return createBooking.validate('cancel_booking', ctx);
+          }
           return { valid: true, data: { _action: 'cancel' } };
         }
         if (response === 'confirm' || response === 'yes') {
@@ -3334,7 +3343,11 @@ export const schedulingFlow: FlowDefinition = {
         const d = ctx.session.session_data;
         const backFromTakenTime = d._slot_taken_return === true;
         delete d._slot_taken_return;
-        if (d._action === 'cancel') return 'select_capability';
+        // Back to the menu with a fresh session, as the menu button does (repeatSessionData): no cancel flag, or a
+        // later class or date pick would end the flow, and no old booking or payment to reuse (#1791)
+        if (d._action === 'cancel') { const keep = repeatSessionData(d); for (const key of Object.keys(d)) if (!(key in keep)) delete d[key]; return 'select_capability'; }
+        // Cancel after payment already confirmed the booking: payment confirmation owns the reply (as create_booking)
+        if (d._action === 'already_confirmed') return null;
         // New time after the last was taken (#919): name, referral and email were already given
         if (backFromTakenTime) return 'create_booking';
         return 'collect_name';
@@ -4648,7 +4661,7 @@ export const schedulingFlow: FlowDefinition = {
           const d = ctx.session.session_data;
           let bookingCancelledNow = false;
           if (d.booking_id) {
-            const { data: cancelResult } = await ctx.supabase
+            const { data: cancelResult, error: cancelError } = await ctx.supabase
               .from('bookings')
               .update({ status: 'cancelled' })
               .eq('id', d.booking_id as string)
@@ -4658,11 +4671,19 @@ export const schedulingFlow: FlowDefinition = {
 
             if (!cancelResult?.length) {
               // Booking is no longer pending — payment may have confirmed it
-              const { data: bk } = await ctx.supabase.from('bookings')
-                .select('status, deposit_status').eq('id', d.booking_id as string).single();
+              // maybeSingle: a booking that no longer exists reads as null with no error (single() would report it as
+              // an error and strand the customer on "try again")
+              const { data: bk, error: readError } = await ctx.supabase.from('bookings')
+                .select('status, deposit_status').eq('id', d.booking_id as string).maybeSingle();
               if (bk?.deposit_status === 'paid' || bk?.status === 'confirmed') {
                 // #389 B1: Stage-3 owns customer confirmation — suppress flow-level sendText
                 return { valid: true, data: { _action: 'already_confirmed' } };
+              }
+              // #1791: report "cancelled" only when the booking now reads cancelled (a repeat tap) or no longer exists.
+              // Otherwise (the update or re-read failed, or it is still pending or in any other status) say so and stay
+              // on this step with the booking kept, so Cancel can be tried again.
+              if (cancelError || readError || (bk && bk.status !== 'cancelled')) {
+                return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'nav.cancel_retry') };
               }
             }
           }
@@ -4688,8 +4709,9 @@ export const schedulingFlow: FlowDefinition = {
           const step = pickerId ? schedulingFlow.steps.find(s => s.id === pickerId) : undefined;
           return step ? step.next(ctx) : (d.date ? 'select_time' : 'select_date');
         }
-        // Cancelled booking — end flow
-        if (d._action === 'cancel') return 'select_capability';
+        // Cancelled booking: back to the menu with a fresh session, as the menu button does. Keeping the cancelled
+        // booking_id/reference_code would make the next booking reuse it (isNewBooking below); no cancel flag either (#1791)
+        if (d._action === 'cancel') { const keep = repeatSessionData(d); for (const key of Object.keys(d)) if (!(key in keep)) delete d[key]; return 'select_capability'; }
         // Class full → "Join Waitlist" (#1778), as select_date.next does
         if (d._join_waitlist) return 'waitlist_join';
         // After accepting/cancelling terms via fallback T&C gate, re-enter to proceed.
@@ -4878,14 +4900,20 @@ export const schedulingFlow: FlowDefinition = {
         }
 
         if (action === 'cancel' || action === 'cancel_booking' || action === 'go_back') {
-          return { valid: true, data: { _action: 'cancel' } };
+          // #1791: the same guarded cancel as Cancel at the payment step (create_booking), so the pending booking is
+          // cancelled before next() clears its reference, and a booking that payment already confirmed is left alone.
+          const createBooking = schedulingFlow.steps.find(s => s.id === 'create_booking')!;
+          return createBooking.validate('cancel_booking', ctx);
         }
 
         return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'payment.select_option') };
       },
       async next(ctx: FlowContext) {
         const d = ctx.session.session_data;
-        if (d._action === 'cancel') return 'select_capability';
+        // #1791: fresh session on Cancel (no cancelled booking, payment reference or cancel flag left to reuse)
+        if (d._action === 'cancel') { const keep = repeatSessionData(d); for (const key of Object.keys(d)) if (!(key in keep)) delete d[key]; return 'select_capability'; }
+        // Cancel tapped after payment already confirmed the booking: payment confirmation owns the reply (as create_booking)
+        if (d._action === 'already_confirmed') return null;
         // Stay on step while awaiting saved-card PIN — do not fall through to create_booking
         if (d._awaiting_card_pin) return 'saved_card_prompt';
         if (d._saved_card_paid) {
