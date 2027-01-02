@@ -185,6 +185,14 @@ export interface FlowStepConfig {
   nextAfterPrompt?: string | ((ctx: FlowContext) => string | undefined);
 
   /**
+   * #1819: true when this step's prompt finishes the transaction (e.g. the price request is
+   * submitted). After the prompt is sent, the executor shows the post-completion menu at once
+   * instead of waiting for another message to run next(). Return false (e.g. the work failed)
+   * to keep today's behaviour. Steps without it are unchanged.
+   */
+  completesFlow?: (ctx: FlowContext) => boolean;
+
+  /**
    * Opt-in: after "back" went past this step, show it again on the way forward
    * instead of running skipIf (which would skip on the answer kept from before).
    * Only for steps whose skipIf means "already answered"; a step whose skipIf
