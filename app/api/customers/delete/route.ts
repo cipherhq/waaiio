@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { authenticateRequest } from '@/lib/api-auth';
 import { logAudit } from '@/lib/audit/log';
 import { logger } from '@/lib/logger';
+import { scanToPayConfirmationInFlight } from '@/lib/customers/scan-to-pay-in-flight';
 import * as crypto from 'crypto';
 
 export const runtime = 'nodejs';
@@ -73,6 +74,54 @@ export async function POST(request: NextRequest) {
         { error: "Finish or cancel this customer's open orders first." },
         { status: 409 },
       );
+    }
+
+    // #1764 (Owner 2027-01-01, "Ask to wait"): refuse, before anything changes, while one of this
+    // customer's Scan to Pay payments here is still being confirmed. Clearing its email then would
+    // break the confirmation's retries. The shop tries again once it has been sent.
+    // Scan to Pay stores the phone as "+digits" (pay-link route). Only formatting (spaces, dashes,
+    // brackets, dots, one leading "+") is removed here; anything else can't be a stored phone, so the
+    // Scan to Pay steps are skipped for it rather than stripped down to some other customer's digits.
+    const s2pCandidate = customerPhone.trim().replace(/[\s\-().]/g, '').replace(/^\+/, '');
+    const s2pDigits = /^\d{6,15}$/.test(s2pCandidate) ? s2pCandidate : null;
+    let s2pInFlight = false;
+    try {
+      if (s2pDigits) s2pInFlight = await scanToPayConfirmationInFlight(service, businessId!, s2pDigits);
+    } catch (inFlightError) {
+      logger.error('[CUSTOMER-DELETE] Scan to Pay confirmation check failed:', inFlightError);
+      return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    }
+    if (s2pInFlight) {
+      return NextResponse.json(
+        { error: 'A payment from this customer is still being confirmed. Try again in a few minutes.' },
+        { status: 409 },
+      );
+    }
+
+    // Scan to Pay payments (#1764, Owner 2027-01-01 "Clear on request"): remove only the customer's
+    // name, phone and email from this shop's Scan to Pay payment metadata (M722). Amounts,
+    // references, status and fee records stay. It is the first write: M722 locks the payments and
+    // re-checks "Ask to wait" itself, so a confirmation that starts after the check above still
+    // stops the delete here, before anything has changed. It also runs before the profile's phone
+    // is replaced, so after a failure the shop can still find this customer by their number and
+    // retry (every step can run again). It takes the digits worked out above.
+    counts.scan_to_pay_payments = 0;
+    if (s2pDigits) {
+      const { data: s2pCleared, error: s2pError } = await service.rpc('svc_erase_scan_to_pay_contacts', {
+        p_business_id: businessId,
+        p_phone: s2pDigits,
+      });
+      if (s2pError?.code === '55006') {
+        return NextResponse.json(
+          { error: 'A payment from this customer is still being confirmed. Try again in a few minutes.' },
+          { status: 409 },
+        );
+      }
+      if (s2pError) {
+        logger.error('[CUSTOMER-DELETE] Clearing Scan to Pay contact details failed:', s2pError);
+        return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+      }
+      counts.scan_to_pay_payments = typeof s2pCleared === 'number' ? s2pCleared : 0;
     }
 
     // Waaiio Delivery (M604): erase the drop-off text, notes and point on this
