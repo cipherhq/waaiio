@@ -3587,12 +3587,14 @@ export class BotService {
             this.messageSender.enterPlatformDiscovery();
             await this.sendPlatformText(from, guidance);
           } else if (current.data.version === (_pickerSelection?.conversationVersion ?? sharedConversation.version)
-            && this.messageSender.enterPlatformDiscovery) {
-            // #1790: the selection did not move while this message was handled, so the refusal came from
-            // the chat itself (one the shared number cannot select): answer with the same neutral guidance
-            // instead of silence. When another message moved the selection meanwhile, stay silent as before.
+            && this.messageSender.enterPlatformDiscovery
+            && await this.unfinishedChatBlocksSelection(businessId, sharedConversation.channelId, session.id)) {
+            // #1790, Owner wording 2027-01-01: the selection did not move, and the refusal came only from this
+            // customer's own live chat with the shop, which the shared number cannot select (kept because it
+            // holds work, money or a staff chat, or because it belongs to another number). Any other cause of
+            // the refusal stays silent, as on main. English only, like the other replies on this path.
             this.messageSender.enterPlatformDiscovery();
-            await this.sendPlatformText(from, guidance);
+            await this.sendPlatformText(from, 'You have an unfinished chat with this business. Please finish it on the business\'s own WhatsApp number, or try again later.');
           }
           return;
         }
@@ -6880,6 +6882,25 @@ export class BotService {
   }
 
   /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
+  /**
+   * #1790: true only when select_shared_conversation refused this session for its channel stamp alone. The row is
+   * this shop's live chat, not stamped with this shared number, while the shop and the number still pass every
+   * other check the function makes (M493). Any other cause, or a failed read, returns false.
+   */
+  private async unfinishedChatBlocksSelection(businessId: string, channelId: string, sessionId: string): Promise<boolean> {
+    const [row, biz, channel] = await Promise.all([
+      this.supabase.from('bot_sessions').select('business_id, is_active, expires_at, session_data').eq('id', sessionId).maybeSingle(),
+      this.supabase.from('businesses').select('status, wa_method, assigned_channel_id').eq('id', businessId).maybeSingle(),
+      this.supabase.from('whatsapp_channels').select('channel_type, is_active, connection_status').eq('id', channelId).maybeSingle(),
+    ]);
+    if (row.error || biz.error || channel.error || !row.data || !biz.data || !channel.data) return false;
+    const s = row.data as { business_id: string | null; is_active: boolean; expires_at: string | null; session_data: Record<string, unknown> | null };
+    return s.business_id === businessId && s.is_active && !!s.expires_at && Date.parse(s.expires_at) > Date.now()
+      && (s.session_data?._inbound_channel_id ?? null) !== channelId
+      && biz.data.status === 'active' && biz.data.wa_method === 'shared' && biz.data.assigned_channel_id === channelId
+      && channel.data.channel_type === 'shared' && channel.data.is_active === true && channel.data.connection_status === 'active';
+  }
+
   private async answerIfShopMoved(from: string, businessId: string): Promise<boolean> {
     const { data, error } = await this.supabase.from('businesses')
       .select('id, name, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id, status, messaging_suspended, metadata')

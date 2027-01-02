@@ -122,6 +122,8 @@ const tap = (channel: Channel, from: string, id: string, kind: 'button' | 'list'
 
 const movedText = (shop: Shop) => `*${shop.name}* now has its own WhatsApp number. Message them here: https://www.waaiio.com/m/${shop.code}`;
 const LOOP = 'Your business selection changed. Please send the business code again.';
+// #1790, Owner wording 2027-01-01: the reply when the customer's own unfinished chat with the shop blocks the selection.
+const UNFINISHED = "You have an unfinished chat with this business. Please finish it on the business's own WhatsApp number, or try again later.";
 const UNAVAILABLE = 'This business is currently unavailable. Please try again later.';
 const texts = (s: Sent[]) => s.map(x => x.text);
 const sessions = (phone: string) => q<{ id: string; business_id: string | null; is_active: boolean; session_data: Record<string, unknown>; current_step: string }>(
@@ -1767,13 +1769,13 @@ describe('#1790: a live chat the shared number cannot select', () => {
     expect(await one<string>('SELECT bot_session_id::text FROM chat_conversations WHERE business_id = $1', [shop.id])).toBe(old);
   });
 
-  it('holding an unfinished cart: it is kept as it was, and the customer gets the guidance reply, as before', async () => {
+  it('holding an unfinished cart: it is kept as it was, and the customer is told about the unfinished chat (silence on main)', async () => {
     const shop = await makeShop(), other = await makeShop(), from = customer();
     await text(SHARED, from, other.code); // the shared number's selection is another shop
     const cart = [{ product_id: randomUUID(), name: 'Jollof', price: 1000, quantity: 2, variant: null, variant_label: null }];
     const old = await unstamped(shop, from, { cart });
     const out = await text(SHARED, from, shop.code);
-    expect(texts(out)).toEqual([LOOP]);
+    expect(texts(out)).toEqual([UNFINISHED]);
     expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: { cart } }]);
   });
 
@@ -1814,7 +1816,7 @@ describe('#1790: a live chat the shared number cannot select', () => {
     expect(await q('SELECT is_active, current_step FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, current_step: step }]);
   });
 
-  it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before gets the guidance, not silence', async () => {
+  it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before is told about the unfinished chat, not silence', async () => {
     const shop = await makeShop(), other = await makeShop(), from = customer();
     await text(SHARED, from, other.code); // the shared number's selection is another shop
     const old = await unstamped(shop, from);
@@ -1825,7 +1827,7 @@ describe('#1790: a live chat the shared number cannot select', () => {
         VALUES ($1, $2, $3, $4, $5, current_date, '10:00', 1, $6)`, [booking, shop.id, randomUUID(), `+${from}`, `R${booking.slice(0, 8)}`, old]);
     } finally { await c.query('SET session_replication_role = origin'); c.release(); }
     const out = await text(SHARED, from, shop.code);
-    expect(texts(out)).toEqual([LOOP]);
+    expect(texts(out)).toEqual([UNFINISHED]);
     expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: {} }]);
     expect(await one<string>('SELECT bot_session_id::text FROM bookings WHERE id = $1', [booking])).toBe(old);
   });
