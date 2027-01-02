@@ -3668,7 +3668,7 @@ export const schedulingFlow: FlowDefinition = {
             .eq('business_id', ctx.business.id)
             .maybeSingle();
           if (serviceRowErr || !serviceRow) {
-            logger.withContext({ op: 'scheduling.service-terms', businessId: ctx.business.id, serviceId: d.service_id, ...(serviceRowErr ? safeLogErrorContext(serviceRowErr) : {}) })
+            logger.withContext({ op: 'scheduling.service-terms', businessId: ctx.business.id, serviceId: d.service_id as string, ...(serviceRowErr ? safeLogErrorContext(serviceRowErr) : {}) })
               .error('[SCHEDULING] Could not read the booked service before payment');
             return [{ type: 'text', text: await ctx.t('Your booking terms could not be verified. Please contact the business before retrying payment.') }];
           }

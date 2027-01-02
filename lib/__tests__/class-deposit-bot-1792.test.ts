@@ -131,7 +131,7 @@ async function create(db: ReturnType<typeof mockDb>, ctx: FlowContext): Promise<
 }
 const createCall = (db: ReturnType<typeof mockDb>) => {
   const call = db.client.rpc.mock.calls.find(([name]) => CREATE_RPCS.includes(name as unknown as string)) as unknown as [string, Record<string, unknown>] | undefined;
-  return call ? { name: call[0], ...call[1] } : undefined;
+  return call ? ({ name: call[0], ...call[1] } as Record<string, unknown> & { name: string }) : undefined;
 };
 const text = (msgs: PromptMessage[]) => JSON.stringify(msgs);
 
