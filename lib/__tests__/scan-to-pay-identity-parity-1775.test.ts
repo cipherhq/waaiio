@@ -255,7 +255,7 @@ describe.each([
     tables.payout_accounts = [{ id: 'payout-3', business_id: BIZ, gateway: 'square', is_active: true, square_access_token: 'sq_token_synthetic' }];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url.startsWith(SUPABASE_URL)) return postgrest(input, init);
+      if (new URL(url).origin === SUPABASE_URL) return postgrest(input, init);
       const headers = new Headers(init?.headers);
       providerCalls.push({ url, authorization: headers.get('Authorization'), stripeAccount: headers.get('Stripe-Account') });
       const body = url.includes('squareup')
