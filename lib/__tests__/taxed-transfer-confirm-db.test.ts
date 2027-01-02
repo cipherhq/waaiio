@@ -21,8 +21,8 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(process.env.TEST_DATAB
 }
 
 type Row = Record<string, any>;
-const { signedIn, service, chat, reportFailure } = vi.hoisted(() => ({
-  signedIn: { id: '' }, service: { client: null as unknown }, chat: [] as string[], reportFailure: vi.fn(),
+const { signedIn, service, chat, stage3Confirmed, reportFailure } = vi.hoisted(() => ({
+  signedIn: { id: '' }, service: { client: null as unknown }, chat: [] as string[], stage3Confirmed: [] as string[], reportFailure: vi.fn(),
 }));
 vi.mock('@sentry/nextjs', () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 vi.mock('@/lib/logger', () => {
@@ -39,7 +39,10 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/channels/channel-resolver', () => ({ ChannelResolver: class { resolveByBusinessId = async () => ({ sender: {} }); } }));
 vi.mock('@/lib/channels/send-or-email', () => ({ sendOrEmail: async (m: { text: string }) => { chat.push(m.text); }, findCustomerEmail: async () => null }));
-vi.mock('@/lib/payments/send-confirmation', () => ({ sendProactiveConfirmation: async () => ({ status: 'completed' }) }));
+// The shared card confirmation (Stage 3); records which payments it was asked to confirm.
+vi.mock('@/lib/payments/send-confirmation', () => ({
+  sendProactiveConfirmation: async (_sb: unknown, pay: { id: string }) => { stage3Confirmed.push(pay.id); return { status: 'completed' }; },
+}));
 
 import { PATCH } from '@/app/api/dashboard/pending-transfers/[id]/route';
 import { reconcilePayment } from '@/lib/payments/reconcile';
@@ -77,7 +80,7 @@ beforeEach(() => {
   paystack = answer('success');
   beforeRpc = {};
   lookupDown = false;
-  asked.length = chat.length = 0;
+  asked.length = chat.length = stage3Confirmed.length = 0;
   reportFailure.mockClear();
   vi.stubGlobal('fetch', async (url: string, init?: { headers?: Record<string, string> }) => {
     if (!String(url).startsWith('https://api.paystack.co/transaction/verify/')) throw new Error(`unexpected request: ${url}`);
@@ -426,7 +429,7 @@ describe('an unfinished payment link: Paystack is asked first', () => {
     expect(asked).toHaveLength(1);
   });
 
-  it('the customer gets the same message as today, and none when the transfer is refused', async () => {
+  it('the customer gets the card confirmation for the booking (#1813), and nothing when the transfer is refused', async () => {
     const x = await sale('booking', 750);
     await paymentLink(x);
     paystack = answer('ongoing');
@@ -434,8 +437,11 @@ describe('an unfinished payment link: Paystack is asked first', () => {
     expect(chat).toEqual([]);
     paystack = answer('abandoned');
     await press(x);
-    const [{ reference_code }] = await q('SELECT reference_code FROM public.pending_transfers WHERE id = $1', [x.transferId]);
-    expect(chat).toEqual([`✅ *Booking Confirmed!*\n\n💰 ₦5,375\n🔑 Ref: *${reference_code}*\n🏢 Tax shop\n\nYour booking is confirmed. Thank you!`]);
+    // #1813: the taxed payment goes through the shared card confirmation, not the plain transfer notice.
+    const paid = await q(`SELECT id FROM public.payments WHERE business_id = $1 AND gateway = 'direct' AND status = 'success'`, [x.biz]);
+    expect(paid).toHaveLength(1);
+    expect(stage3Confirmed).toEqual([paid[0].id]);
+    expect(chat).toEqual([]);
   });
 });
 

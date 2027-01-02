@@ -421,21 +421,18 @@ export async function PATCH(
       );
     }
 
-    // #1712: a confirmed ticket booking gets the card-payment confirmation (tickets, then receipt)
-    // through the shared Stage 3, instead of the notice below: one confirmation, not two.
-    let ticketConfirmed = false;
-    if (nonOrderResult.approved === true && transfer.booking_id) {
-      const { data: bookedFlow, error: flowErr } = await service
-        .from('bookings').select('flow_type').eq('id', transfer.booking_id).eq('business_id', business_id).maybeSingle();
-      if (flowErr) logger.error('[PENDING_TRANSFERS] Booking flow lookup failed:', flowErr.message);
-      ticketConfirmed = bookedFlow?.flow_type === 'ticketing';
-    }
-    if (ticketConfirmed) {
-      await confirmDirectTicketPayment(service, nonOrderResult.payment_id as string, '[TRANSFER-TICKETS]');
+    // #1712 / #1813 (Owner 2027-01-02): an approved transfer for a booking (tickets, services, giving),
+    // a stay, a campaign donation or an invoice gets the card-payment confirmation for that kind, in the
+    // customer's language and followed by the next-steps menu, through the shared Stage 3, instead of
+    // the notice below: one confirmation, not two. A transfer linked to nothing keeps the notice.
+    const sharedConfirmation = nonOrderResult.approved === true
+      && !!(transfer.booking_id || transfer.reservation_id || transfer.campaign_id || transfer.invoice_id);
+    if (sharedConfirmation) {
+      await confirmDirectTicketPayment(service, nonOrderResult.payment_id as string, '[TRANSFER-CONFIRM]');
     }
 
     // Notify customer via WhatsApp (with email fallback)
-    if (transfer.customer_phone && !ticketConfirmed) {
+    if (transfer.customer_phone && !sharedConfirmation) {
       try {
         const resolver = new ChannelResolver(service);
         const resolved = await resolver.resolveByBusinessId(business_id);

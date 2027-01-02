@@ -110,6 +110,9 @@ beforeEach(() => {
 
 describe('#1710 non-order transfer confirmed: the customer gets one WhatsApp notice', () => {
   it('Confirm & Approve: one notice, sent as a service message and a payment receipt', async () => {
+    // #1813: a transfer linked to a booking, stay, donation or invoice now gets that kind's card
+    // confirmation (bank-transfer-confirm-per-kind-1813.test.ts); one linked to nothing keeps this notice.
+    h.transfer = { ...nonOrderTransfer(), booking_id: null };
     h.rpc.mockResolvedValue({ data: { confirmed: true, approved: true, payment_id: 'pay-1' }, error: null });
     const res = await patch('xf-1', { action: 'confirm', approve_fulfillment: true });
     expect(res.status).toBe(200);

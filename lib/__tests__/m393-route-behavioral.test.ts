@@ -242,8 +242,10 @@ describe('R33-2: pending-transfers PATCH — exact channel A', () => {
 
   it('non-order confirm: uses atomic RPC and resolveByBusinessId for notification', async () => {
     vi.resetModules();
+    // #1813: a linked booking now gets its card confirmation through Stage 3; the plain notice
+    // (and this channel choice) remains for a transfer linked to nothing.
     const transfer = {
-      id: 'xf-no', order_id: null, booking_id: 'book-1', invoice_id: null,
+      id: 'xf-no', order_id: null, booking_id: null, invoice_id: null,
       business_id: 'biz-1', customer_phone: '+234900', customer_name: 'Test',
       status: 'pending', metadata: {}, reference_code: 'WA-NO',
       expected_amount: 100000, currency: 'NGN', proof_type: null,
@@ -260,7 +262,7 @@ describe('R33-2: pending-transfers PATCH — exact channel A', () => {
     };
     // M475: non-order confirm now uses confirm_nonorder_transfer_atomic RPC
     mockRpc.mockResolvedValue({
-      data: { confirmed: true, payment_id: 'pay-no1', entity_type: 'booking', approved: true, amount_major: 1000 },
+      data: { confirmed: true, payment_id: 'pay-no1', entity_type: 'standalone', approved: true, amount_major: 1000 },
       error: null,
     });
     mockResolveByBusinessId.mockResolvedValue({ sender: { sendText: mockSendText } });
