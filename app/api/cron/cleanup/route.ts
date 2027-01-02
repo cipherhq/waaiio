@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServiceClient } from '@/lib/supabase/service';
 import { verifyCronAuth } from '@/lib/cron-auth';
-import { syncAllNoticeAddresses, within } from '@/lib/channels/own-number-notice';
+import { syncAllNoticeAddresses } from '@/lib/channels/own-number-notice';
 import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
 import { retryOwnerNotices } from '@/lib/channels/own-number-notify';
 import { eraseLeftNumberKeys } from '@/lib/channels/own-number-erase';
 import { reportFailure } from '@/lib/observability/report-failure';
-import { topUpClassSessions } from '@/lib/classes/top-up-sessions';
+import { topUpClassSessions, withinMs } from '@/lib/classes/top-up-sessions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   // #1818: top up class sessions 28 days ahead (the generator only ran on create/edit). Beside the other steps and
   // wrapped, so its failure never fails the rest of the route; it stops starting classes after 40 s of the 60 s limit,
   // and the route stops waiting for it at 45 s even if a database call never answers.
-  const classSessions = within(45_000, Promise.resolve().then(() => topUpClassSessions(createServiceClient(), { deadlineMs: startedAt + 40_000 }))).catch((err) => {
+  const classSessions = withinMs(45_000, Promise.resolve().then(() => topUpClassSessions(createServiceClient(), { deadlineMs: startedAt + 40_000 }))).catch((err) => {
     reportFailure(err, { area: 'cron', op: 'class_sessions_top_up', job: 'cleanup' });
     return { error: true as const };
   });

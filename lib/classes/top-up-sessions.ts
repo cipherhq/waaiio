@@ -44,6 +44,19 @@ async function readAllPages<T>(
   throw new Error(`class top-up: ${what} read passed ${MAX_PAGES} pages`);
 }
 
+/** Stops waiting after `ms` (the work itself may still finish later), so a database call that never answers can't
+ *  hold the cleanup route past its limit. */
+export async function withinMs<T>(ms: number, work: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('class top-up: timed out')), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface TopUpResult {
   eligible: number;
   processed: number;

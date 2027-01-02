@@ -19,7 +19,7 @@ vi.mock('@/lib/logger', () => {
   };
   return { logger: { ...log, withContext } };
 });
-vi.mock('@/lib/channels/own-number-notice', async (orig) => ({ within: (await orig<typeof import('@/lib/channels/own-number-notice')>()).within, syncAllNoticeAddresses: async () => 0 }));
+vi.mock('@/lib/channels/own-number-notice', () => ({ syncAllNoticeAddresses: async () => 0 }));
 vi.mock('@/lib/channels/own-number-cleanup', () => ({ cleanUpOwnNumberAttempts: async () => 0 }));
 vi.mock('@/lib/channels/own-number-notify', () => ({ retryOwnerNotices: async () => 0 }));
 vi.mock('@/lib/channels/own-number-erase', () => ({ eraseLeftNumberKeys: async () => 0 }));
