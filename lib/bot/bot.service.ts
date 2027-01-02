@@ -72,6 +72,7 @@ import { handleChatHandoff as _handleChatHandoff, handleChatStart as _handleChat
 import { handleCardPinStep as _handleCardPinStep } from './handlers/saved-cards';
 import { STRIPE_PIN_NOT_NOW_PREFIX } from '@/lib/payments/stripe-pin-not-now';
 import { cardPinChatRefused, isAwaitingCardPin, isPhoneBlockedByShop } from './card-pin-guard';
+import { holdsMoneyInProgress } from './money-in-progress';
 import { handleRefundRequest as _handleRefundRequest } from './handlers/refund-request';
 import { deriveReentryProvenance } from './reentry-context';
 
@@ -79,7 +80,7 @@ import { HOME_PATTERN, handleEscapeHatch as _handleEscapeHatch } from './handler
 import { handlePromoVerification as _handlePromoVerification } from './handlers/promo-verification';
 import type { PickupInbound } from '@/lib/promotions/customer-pickup';
 import { handleGlobalQuery, isOrdersQuery } from './handlers/global-queries';
-import { currentAccountChannel, currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, type AccountChannelScope } from './handlers/account-session-rotation';
+import { currentAccountChannel, currentMerchantSession, isLegacyUnboundAccountSession, retireLegacyUnboundAccountSession, sessionHasNoLinkedWork, type AccountChannelScope } from './handlers/account-session-rotation';
 import { ConversationOrchestrator } from './conversation-orchestrator';
 import { answerTemporaryQuestion } from './business-knowledge';
 import { applyCorrection } from './correction-parser';
@@ -3387,7 +3388,29 @@ export class BotService {
           }
           if (existingBizSession) {
             const existingBiz = existingBizSession as unknown as BotSession;
-            if (existingBiz.is_active && existingBiz.expires_at && new Date(existingBiz.expires_at) > new Date()) {
+            const existingLive = !!existingBiz.is_active && !!existingBiz.expires_at && new Date(existingBiz.expires_at) > new Date();
+            // #1790: on the shared number, select_shared_conversation binds only a session stamped with
+            // this channel. A live row with no channel stamp at all (written by a path that does not stamp
+            // it) can never be selected, so resuming it leaves the customer stuck: free it instead, but only
+            // when no order, booking, reservation or active custom flow is linked to it (the same check
+            // that retires legacy account sessions), and no unresolved staff chat holds it. A row with linked
+            // work or an open staff chat is resumed as before, and so is a row stamped with another number:
+            // that is a real chat there, and it is never ended here.
+            const noOpenStaffChat = async () => {
+              const { count, error } = await this.supabase.from('chat_conversations')
+                .select('id', { count: 'exact', head: true })
+                .eq('bot_session_id', existingBiz.id).in('status', ['open', 'pending']);
+              return !error && count === 0;
+            };
+            // Money in progress held only in the session (a cart, a card PIN, a payment or transfer awaiting
+            // proof, a deposit, a refund or a saved-card charge; see lib/bot/money-in-progress.ts) keeps the
+            // row too, so it gets the guidance reply, as before.
+            const unbindableShared = existingLive && !!sharedConversation
+              && existingBiz.session_data?._inbound_channel_id == null
+              && !holdsMoneyInProgress(existingBiz)
+              && await sessionHasNoLinkedWork(this.supabase, existingBiz.id, businessId, from)
+              && await noOpenStaffChat();
+            if (existingLive && !unbindableShared) {
               // Active and not expired — concurrently created. Resume it.
               session = existingBiz;
               logger.info('[BOT] #BIZ-SESSION: Resumed concurrently-created active session:', existingBiz.id);
@@ -3407,6 +3430,10 @@ export class BotService {
               // either inactive OR expired (the row we read was one of these).
               if (!existingBiz.is_active) {
                 casDeleteQuery.eq('is_active', false);
+              } else if (unbindableShared) {
+                // #1790: still live, and still without any channel stamp at DELETE time
+                casDeleteQuery.eq('is_active', true).gt('expires_at', casNowIso)
+                  .or('session_data->>_inbound_channel_id.is.null');
               } else {
                 // Active but expired — require it still be expired at DELETE time
                 casDeleteQuery.eq('is_active', true).lt('expires_at', casNowIso);
@@ -3559,6 +3586,15 @@ export class BotService {
             && this.messageSender.enterPlatformDiscovery) {
             this.messageSender.enterPlatformDiscovery();
             await this.sendPlatformText(from, guidance);
+          } else if (current.data.version === (_pickerSelection?.conversationVersion ?? sharedConversation.version)
+            && this.messageSender.enterPlatformDiscovery
+            && await this.unfinishedChatBlocksSelection(from, businessId, sharedConversation.channelId, session.id)) {
+            // #1790, Owner wording 2027-01-01: the selection did not move, and the refusal came only from this
+            // customer's own live chat with the shop, which the shared number cannot select (kept because it
+            // holds work, money or a staff chat, or because it belongs to another number). Any other cause of
+            // the refusal stays silent, as on main. English only, like the other replies on this path.
+            this.messageSender.enterPlatformDiscovery();
+            await this.sendPlatformText(from, 'You have an unfinished chat with this business. Please finish it on the business\'s own WhatsApp number, or try again later.');
           }
           return;
         }
@@ -6843,6 +6879,37 @@ export class BotService {
       .eq('whatsapp_number', from).eq('business_id', businessId).eq('is_active', true)
       .gt('expires_at', new Date().toISOString()).in('current_step', CARD_STEPS).limit(1).maybeSingle();
     return !!error || !!data;
+  }
+
+  /**
+   * #1790: true only when select_shared_conversation refused this session for its channel stamp alone, and the chat
+   * is really unfinished. The row is this shop's live chat, not stamped with this shared number, while the shop and
+   * the number still pass every other check the function makes (M493). An unstamped row must also hold something,
+   * the same conditions that keep it on the insert path: money in progress, linked work or an open staff chat (a
+   * row stamped with another number is a real chat there). Any other cause returns false, and so does a failed read
+   * of the row, the shop, the number or the staff chats. A failed linked-work read counts as linked work, as on the
+   * insert path, which kept the row for that reason.
+   */
+  private async unfinishedChatBlocksSelection(from: string, businessId: string, channelId: string, sessionId: string): Promise<boolean> {
+    const [row, biz, channel] = await Promise.all([
+      this.supabase.from('bot_sessions').select('business_id, is_active, expires_at, current_step, session_data').eq('id', sessionId).maybeSingle(),
+      this.supabase.from('businesses').select('status, wa_method, assigned_channel_id').eq('id', businessId).maybeSingle(),
+      this.supabase.from('whatsapp_channels').select('channel_type, is_active, connection_status').eq('id', channelId).maybeSingle(),
+    ]);
+    if (row.error || biz.error || channel.error || !row.data || !biz.data || !channel.data) return false;
+    const s = row.data as { business_id: string | null; is_active: boolean; expires_at: string | null;
+      current_step: string | null; session_data: Record<string, unknown> | null };
+    const stamp = s.session_data?._inbound_channel_id ?? null;
+    const blockedByStamp = s.business_id === businessId && s.is_active && !!s.expires_at && Date.parse(s.expires_at) > Date.now()
+      && stamp !== channelId
+      && biz.data.status === 'active' && biz.data.wa_method === 'shared' && biz.data.assigned_channel_id === channelId
+      && channel.data.channel_type === 'shared' && channel.data.is_active === true && channel.data.connection_status === 'active';
+    if (!blockedByStamp) return false;
+    if (stamp !== null || holdsMoneyInProgress(s)) return true;
+    if (!await sessionHasNoLinkedWork(this.supabase, sessionId, businessId, from)) return true;
+    const staff = await this.supabase.from('chat_conversations').select('id', { count: 'exact', head: true })
+      .eq('bot_session_id', sessionId).in('status', ['open', 'pending']);
+    return !staff.error && (staff.count ?? 0) > 0;
   }
 
   /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
