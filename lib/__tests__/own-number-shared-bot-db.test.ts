@@ -1775,6 +1775,14 @@ describe('#1790: a live chat the shared number cannot select', () => {
     expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: { cart } }]);
   });
 
+  it('waiting for a saved-card PIN: it is kept as it was, so a later PIN reply can still continue it', async () => {
+    const shop = await makeShop(), other = await makeShop(), from = customer();
+    await text(SHARED, from, other.code); // the shared number's selection is another shop
+    const old = await unstamped(shop, from, { _awaiting_card_pin: true });
+    await text(SHARED, from, shop.code);
+    expect(await q('SELECT is_active, session_data FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, session_data: { _awaiting_card_pin: true } }]);
+  });
+
   it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before gets the guidance, not silence', async () => {
     const shop = await makeShop(), other = await makeShop(), from = customer();
     await text(SHARED, from, other.code); // the shared number's selection is another shop
