@@ -31,6 +31,11 @@ describe('#1821 calendar link uses the environment\'s own site', () => {
     expect(getCalendarLinksText(booking)).toContain('https://staging.waaiio.com/cal/BK-12%20AB');
   });
 
+  it('spaces around the app URL are trimmed (Graphify P2)', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '  https://staging.waaiio.com/ \n');
+    expect(getCalendarLinksText(booking)).toContain('https://staging.waaiio.com/cal/BK-12%20AB');
+  });
+
   it('no date or time: still no link', () => {
     vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://staging.waaiio.com');
     expect(getCalendarLinksText({ ...booking, date: '', time: '' })).toBe('');

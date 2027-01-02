@@ -146,7 +146,7 @@ export function getCalendarLinksText(opts: {
   if (!event) return '';
 
   // #1821: the environment's own site (staging links open staging), as other customer links do.
-  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com').replace(/\/+$/, '');
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'https://www.waaiio.com').trim().replace(/\/+$/, '');
   const shortUrl = `${appUrl}/cal/${encodeURIComponent(opts.referenceCode)}`;
 
   return `\n\n📅 Add to calendar: ${shortUrl}`;
