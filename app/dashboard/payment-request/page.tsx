@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useBusiness } from '@/components/dashboard/DashboardProvider';
 import { createClient } from '@/lib/supabase/client';
 import { formatCurrency, type CountryCode } from '@/lib/constants';
@@ -53,6 +53,10 @@ export default function PaymentRequestPage() {
   const country = (business.country_code || 'NG') as CountryCode;
   const [requests, setRequests] = useState<PaymentRequestRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // Realtime updates, sends and Try again can start overlapping loads; only the
+  // latest one may write state, so an older failure can't override a newer success.
+  const loadSeq = useRef(0);
 
   // Mode
   const [mode, setMode] = useState<RequestMode>('single');
@@ -74,18 +78,28 @@ export default function PaymentRequestPage() {
   const [bulkProgress, setBulkProgress] = useState('');
 
   const loadRequests = useCallback(async () => {
+    const seq = ++loadSeq.current;
     const supabase = createClient();
     // Show only intentional one-time payment requests.
     // Excludes subscriptions, bookings, events, and unclassified records.
-    const { data } = await supabase
+    // bookings and payments are linked both ways (payments.booking_id and
+    // bookings.payment_id), so the embed names the link: payments.booking_id,
+    // whose constraint kept its pre-002 name payments_reservation_id_fkey (#1717).
+    const { data, error } = await supabase
       .from('bookings')
-      .select('id, reference_code, guest_name, guest_phone, total_amount, status, notes, created_at, channel, payment_source, payments(status, gateway)')
+      .select('id, reference_code, guest_name, guest_phone, total_amount, status, notes, created_at, channel, payment_source, payments!payments_reservation_id_fkey(status, gateway)')
       .eq('business_id', business.id)
       .eq('flow_type', 'payment')
       .eq('payment_source', 'payment_request')
       .order('created_at', { ascending: false })
       .limit(50);
-    setRequests((data || []) as PaymentRequestRow[]);
+    if (seq !== loadSeq.current) return;
+    if (error) {
+      setLoadError('Failed to load payments');
+    } else {
+      setLoadError(null);
+      setRequests((data || []) as PaymentRequestRow[]);
+    }
     setLoading(false);
   }, [business.id]);
 
@@ -280,12 +294,22 @@ export default function PaymentRequestPage() {
   }
 
   function getPaymentStatus(row: PaymentRequestRow): { label: string; color: string } {
+    // payments.status is the payment_status enum: pending, success, failed, refunded
+    // (#1717; labels per Owner decision recorded on PR #1794). A request can have
+    // several payment rows (a failed attempt, then a retry), so a successful payment
+    // wins, then a refund, then an attempt still pending, then a failure.
     const paymentStatuses = row.payments?.map(p => p.status) || [];
-    if (paymentStatuses.includes('completed') || paymentStatuses.includes('successful')) {
+    if (paymentStatuses.includes('success')) {
       return { label: 'Paid', color: 'bg-green-100 text-green-700' };
+    }
+    if (paymentStatuses.includes('refunded')) {
+      return { label: 'Refunded', color: 'bg-gray-100 text-gray-600' };
     }
     if (paymentStatuses.includes('pending')) {
       return { label: 'Pending', color: 'bg-amber-100 text-amber-700' };
+    }
+    if (paymentStatuses.includes('failed')) {
+      return { label: 'Failed', color: 'bg-red-100 text-red-700' };
     }
     // Check if older than 24 hours with no payment
     const age = Date.now() - new Date(row.created_at).getTime();
@@ -548,13 +572,14 @@ export default function PaymentRequestPage() {
       </div>
 
       {/* Recent requests */}
-      {requests.length === 0 ? (
+      {loadError && <p role="alert" className="mt-8 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-900/20 dark:text-red-300">{loadError} <button onClick={loadRequests} className="underline">Try again</button></p>}
+      {requests.length === 0 ? (loadError ? null : (
         <EmptyState
           icon="💳"
           title="No payment requests yet"
           description="Request a payment from any customer — just enter their phone number or email and amount."
         />
-      ) : (
+      )) : (
         <div className="mt-8">
           <h3 className="text-sm font-semibold text-gray-900">Payment Requests</h3>
           <div className="mt-3 overflow-x-auto">
