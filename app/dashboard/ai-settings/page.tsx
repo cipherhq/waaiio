@@ -182,7 +182,7 @@ export default function AISettingsPage() {
           <div className="space-y-4">
             {([
               { key: 'ai_enabled' as const, label: 'AI Enabled', desc: 'Master toggle for the AI assistant. When off, all messages go to manual handling.' },
-              { key: 'faq_enabled' as const, label: 'FAQ Answers', desc: 'Let AI answer frequently asked questions from your auto-replies.' },
+              // #1723 F15: no "FAQ Answers" switch; nothing reads it. faq_enabled is still loaded and saved unchanged.
               { key: 'knowledge_enabled' as const, label: 'Knowledge Responses', desc: 'Let AI use your business info (hours, location, services) to answer questions.' },
               { key: 'corrections_enabled' as const, label: 'Corrections', desc: 'Let AI correct its own mistakes when a customer points them out.' },
               { key: 'temporary_questions_enabled' as const, label: 'Temporary Questions', desc: 'Let AI answer one-off questions before returning to the current flow.' },

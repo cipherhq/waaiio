@@ -10,6 +10,8 @@ import { loadPublicShop, SHOP_LINK_TEXT } from '@/lib/shop/public-shop';
 import { isWebShopOff } from '@/lib/shop/shop-eligibility';
 import { WhatsappOnlyNotice } from '@/components/storefront/WhatsappOnlyNotice';
 import { buildShortMerchantLink } from '@/lib/url';
+import { loadPublicFaqs } from '@/lib/shop/public-faqs';
+import ShopQuestions from '@/components/storefront/ShopQuestions';
 
 /** The storefront OFF landing copy for /b/ (Owner-approved wording, #1557 F4). */
 const BOOKING_OFF_MESSAGE = 'This shop is currently accepting bookings on WhatsApp only.';
@@ -19,20 +21,24 @@ const BOOKING_OFF_BUTTON = 'Book on WhatsApp';
  * #1557 F4: has this active business turned its web storefront off? Service-role read of the
  * single flag (businesses.metadata->web_shop_enabled; missing = on), decoupled from the ordering
  * capability via isWebShopOff so a scheduling-only merchant with the switch on is never caught.
- * Any read failure returns false (booking page shows as normal); the server submission gate
+ * Any read failure returns off: false (booking page shows as normal); the server submission gate
  * (/api/bookings/public/*) is the enforcement layer that fails closed.
+ *
+ * #1723 F17: the same row decides whether FAQs may show. That fails closed: only a row read
+ * without error, for an active business whose messaging is not suspended, allows them.
  */
-async function webStorefrontOff(businessId: string): Promise<boolean> {
+async function storefrontState(businessId: string): Promise<{ off: boolean; faqsAllowed: boolean }> {
   try {
     const { data, error } = await createServiceClient()
       .from('businesses')
       .select('status, messaging_suspended, web_shop_enabled:metadata->web_shop_enabled')
       .eq('id', businessId)
       .maybeSingle();
-    if (error || !data) return false;
-    return isWebShopOff(data as { status: string; messaging_suspended: boolean | null; web_shop_enabled?: unknown });
+    if (error || !data) return { off: false, faqsAllowed: false };
+    const row = data as { status: string; messaging_suspended: boolean | null; web_shop_enabled?: unknown };
+    return { off: isWebShopOff(row), faqsAllowed: row.status === 'active' && row.messaging_suspended !== true };
   } catch {
-    return false;
+    return { off: false, faqsAllowed: false };
   }
 }
 
@@ -126,7 +132,8 @@ export default async function PublicBookingPage({ params }: PageProps) {
   }
 
   // #1557 F4: storefront switched off → WhatsApp-only landing (no booking form, no slot picker).
-  if (await webStorefrontOff(business.id)) {
+  const storefront = await storefrontState(business.id);
+  if (storefront.off) {
     return (
       <WhatsappOnlyNotice
         businessName={business.name}
@@ -138,7 +145,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
     );
   }
 
-  const [{ data: services }, { data: appointments }, preBookingQuestions, showShopLink, whiteLabel] = await Promise.all([
+  const [{ data: services }, { data: appointments }, preBookingQuestions, showShopLink, whiteLabel, faqs] = await Promise.all([
     supabase
       .from('services')
       .select(
@@ -152,6 +159,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
     loadPublicPreBookingQuestions(business.id),
     hasShopPage(business),
     lookupBusinessWhiteLabel(createServiceClient, { businessId: business.id }),
+    storefront.faqsAllowed ? loadPublicFaqs(createServiceClient(), business.id) : Promise.resolve([]),
   ]);
 
   const serializedServices = (services || []).map((s) => ({
@@ -228,6 +236,7 @@ export default async function PublicBookingPage({ params }: PageProps) {
       }}
       services={allBookableItems}
       preBookingQuestions={preBookingQuestions}
+      questions={faqs.length > 0 ? <ShopQuestions faqs={faqs} className="mt-8 text-gray-900" /> : undefined}
     />
     </>
   );
