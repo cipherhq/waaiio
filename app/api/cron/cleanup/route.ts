@@ -6,6 +6,7 @@ import { cleanUpOwnNumberAttempts } from '@/lib/channels/own-number-cleanup';
 import { retryOwnerNotices } from '@/lib/channels/own-number-notify';
 import { eraseLeftNumberKeys } from '@/lib/channels/own-number-erase';
 import { reportFailure } from '@/lib/observability/report-failure';
+import { topUpClassSessions } from '@/lib/classes/top-up-sessions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -14,15 +15,22 @@ export const maxDuration = 60;
 export async function GET(request: NextRequest) {
   const authError = verifyCronAuth(request);
   if (authError) return authError;
+  const startedAt = Date.now();
 
   // Own number (M565): compare every confirmed notice email with the account email, erase the keys of ended
   // attempts and old PINs, and settle owner emails. M596: erase the keys of left numbers whose 30 days ended and
   // old limit counters. Beside the older steps, so an error there skips nothing here.
   const ownNumber = Promise.all([syncAllNoticeAddresses(), cleanUpOwnNumberAttempts(), retryOwnerNotices(), eraseLeftNumberKeys()]);
-  const records = await cleanUpRecords().finally(() => ownNumber);
+  // #1818: top up class sessions 28 days ahead (the generator only ran on create/edit). Beside the other steps and
+  // wrapped, so its failure never fails the rest of the route; it stops starting classes after 40 s of the 60 s limit.
+  const classSessions = Promise.resolve().then(() => topUpClassSessions(createServiceClient(), { deadlineMs: startedAt + 40_000 })).catch((err) => {
+    reportFailure(err, { area: 'cron', op: 'class_sessions_top_up', job: 'cleanup' });
+    return { error: true as const };
+  });
+  const records = await cleanUpRecords().finally(() => Promise.allSettled([ownNumber, classSessions]));
   const [noticeAddresses, ownNumberAttempts, ownNumberNotices, leftNumberKeys] = await ownNumber;
 
-  return NextResponse.json({ ok: true, noticeAddresses, ownNumberAttempts, ownNumberNotices, leftNumberKeys, ...records });
+  return NextResponse.json({ ok: true, noticeAddresses, ownNumberAttempts, ownNumberNotices, leftNumberKeys, ...records, classSessions: await classSessions });
 }
 
 async function cleanUpRecords() {
