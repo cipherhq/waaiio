@@ -99,7 +99,8 @@ export function readDraft(value: unknown, id: string, businessId: string): Edita
     const metadata = value.editor_layout;
     if (!record(metadata) || metadata.version !== 1 || !record(metadata.positions)) throw new Error('invalid_layout_metadata');
     const ids = new Set(nodes.map(node => node.id));
-    const positions: FlowLayoutMetadata['positions'] = {};
+    // No prototype: step ids are free text, so "__proto__" or "constructor" must stay ordinary keys.
+    const positions: FlowLayoutMetadata['positions'] = Object.create(null);
     for (const [key, position] of Object.entries(metadata.positions)) {
       if (!ids.has(key)) continue;
       if (!record(position) || typeof position.x !== 'number' || !Number.isFinite(position.x)

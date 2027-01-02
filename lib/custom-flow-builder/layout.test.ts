@@ -81,6 +81,21 @@ describe('default layout leaves room for tall menu cards (Codex P2 on #1797)', (
   });
 });
 
+describe('step ids that are object property names (Graphify P2 on #1797)', () => {
+  it('gives steps named constructor and __proto__ their own positions, and keeps stored ones', () => {
+    const nodes = ['constructor', '__proto__', 'toString'].map(id => ({ id, type: 'message' as const, text: id, next: null }));
+    const positions = computeLayout(flow({ start_node: 'constructor', nodes }));
+    for (const id of ['constructor', '__proto__', 'toString']) {
+      expect(Object.hasOwn(positions, id), id).toBe(true);
+      expect(positions[id]).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    }
+    const stored = JSON.parse('{"version":1,"positions":{"__proto__":{"x":11,"y":22}}}');
+    const withStored = computeLayout(flow({ start_node: 'constructor', nodes, editor_layout: stored }));
+    expect(withStored.__proto__).toEqual({ x: 11, y: 22 });
+    expect(Object.hasOwn(withStored, '__proto__')).toBe(true);
+  });
+});
+
 describe('rebuilds regenerate canvas positions (#1566 S7)', () => {
   const layout = { version: 1 as const, positions: { a: { x: 500, y: 500 } } };
   it('a template rebuild drops the stored layout, like editor_order', async () => {

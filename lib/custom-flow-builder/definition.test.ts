@@ -27,6 +27,12 @@ describe('canvas editor_layout parsing (#1566 S1)', () => {
     { id: 'a', type: 'message', text: 'Hello', next: null },
     { id: 'b', type: 'message', text: 'Bye', next: null },
   ] });
+  it('keeps the position of a step named __proto__ as an ordinary saved key (Graphify P2 on #1797)', () => {
+    const value = JSON.parse('{"name":"Test","greeting":"","fallback_message":"","nodes":[{"id":"__proto__","type":"message","text":"Hi","next":null}],"editor_layout":{"version":1,"positions":{"__proto__":{"x":5,"y":6}}}}');
+    const positions = readDraft(value, 'flow', 'business').editor_layout!.positions;
+    expect(Object.hasOwn(positions, '__proto__')).toBe(true);
+    expect(JSON.parse(JSON.stringify(positions))).toEqual(JSON.parse('{"__proto__":{"x":5,"y":6}}'));
+  });
   it('preserves a valid layout unchanged and leaves a draft without the key untouched', () => {
     const layout = { version: 1, positions: { a: { x: 10, y: 20 }, b: { x: 384, y: 20 } } };
     expect(readDraft({ ...base(), editor_layout: layout }, 'flow', 'business').editor_layout).toEqual(layout);

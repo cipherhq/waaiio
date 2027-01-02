@@ -39,7 +39,8 @@ function orderedIds(definition: EditableFlow): string[] {
 export function computeLayout(definition: EditableFlow): FlowLayoutMetadata['positions'] {
   const stored = definition.editor_layout?.positions ?? {};
   const ids = new Set(definition.nodes.map(node => node.id));
-  const positions: FlowLayoutMetadata['positions'] = {};
+  // No prototype: step ids are free text, so "__proto__" or "constructor" must stay ordinary keys.
+  const positions: FlowLayoutMetadata['positions'] = Object.create(null);
   for (const [id, position] of Object.entries(stored)) if (ids.has(id)) positions[id] = position;
   const heightOf = new Map(definition.nodes.map(node => [node.id, cardHeight(node)]));
   const taken = Object.entries(positions).map(([id, position]) => ({ ...position, height: heightOf.get(id) ?? CARD_HEIGHT }));
@@ -51,7 +52,7 @@ export function computeLayout(definition: EditableFlow): FlowLayoutMetadata['pos
   const rowHeight = [0];
   let cell = 0;
   for (const id of orderedIds(definition)) {
-    if (positions[id]) continue;
+    if (Object.hasOwn(positions, id)) continue;
     const height = heightOf.get(id) ?? CARD_HEIGHT;
     let x: number, y: number, row: number;
     do {
