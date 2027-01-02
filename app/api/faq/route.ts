@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { businessId, question, answer, keywords } = body;
+    const { businessId, question, answer, keywords, isActive } = body;
     if (!businessId || !question || !answer) {
       return NextResponse.json({ error: 'businessId, question, and answer required' }, { status: 400 });
     }
@@ -83,7 +83,8 @@ export async function POST(request: NextRequest) {
         answer,
         keywords: keywords || [],
         sort_order: (maxOrder?.sort_order ?? -1) + 1,
-        is_active: true,
+        // #1723 F20: honour the add form's Active switch; older clients and one-click suggestions send none.
+        is_active: typeof isActive === 'boolean' ? isActive : true,
       })
       .select()
       .single();

@@ -197,7 +197,7 @@ export async function generateRecommendations(
         recommendations.push({
           id: 'reduce-escalation',
           title: `${escalationRate}% of bot conversations need human help`,
-          description: `${escalated.length} of ${sessions.length} conversations this week were escalated. Review your bot keywords and FAQ to handle common questions automatically.`,
+          description: `${escalated.length} of ${sessions.length} conversations this week were escalated. Review your bot keywords to handle common questions automatically.`,
           impact: escalationRate >= 40 ? 'high' : 'medium',
           category: 'operations',
           actionLabel: 'Manage Bot',

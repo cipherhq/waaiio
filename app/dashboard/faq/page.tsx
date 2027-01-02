@@ -1,8 +1,11 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { useBusiness } from '@/components/dashboard/DashboardProvider';
+import { useBusiness, type Business } from '@/components/dashboard/DashboardProvider';
 import { PageHelp } from '@/components/dashboard/PageHelp';
+import { isWebShopOff } from '@/lib/shop/shop-eligibility';
+import { storedPaymentChannels, withAlwaysOnPaystackChannels } from '@/lib/payments/payment-channels';
+import { ALL_CHANNELS, CHANNEL_CONFIG, type PaymentChannel } from '@/lib/payments/payment-channel-config';
 
 interface FAQ {
   id: string;
@@ -16,44 +19,77 @@ interface FAQ {
   created_at: string;
 }
 
-const SUGGESTED_FAQS = [
-  {
-    key: 'hours',
-    question: 'What are your hours?',
-    answerFn: (biz: { operating_hours: Record<string, { open: string; close: string; closed?: boolean }> | null }) => {
-      const hours = biz.operating_hours;
-      if (!hours || Object.keys(hours).length === 0) return 'Please contact us for our current hours.';
-      const lines = Object.entries(hours)
-        .map(([day, schedule]) => {
-          if (schedule.closed) return `${day.charAt(0).toUpperCase() + day.slice(1)}: Closed`;
-          return `${day.charAt(0).toUpperCase() + day.slice(1)}: ${schedule.open} - ${schedule.close}`;
-        })
-        .join('\n');
-      return lines;
-    },
-    keywords: ['hours', 'open', 'close', 'time', 'schedule'],
-  },
-  {
-    key: 'location',
-    question: 'Where are you located?',
-    answerFn: (biz: { address: string; city: string }) => {
-      return biz.address ? `We are located at ${biz.address}, ${biz.city}.` : 'Please contact us for our location.';
-    },
-    keywords: ['location', 'address', 'where', 'directions'],
-  },
-  {
-    key: 'booking',
-    question: 'How do I book?',
-    answerFn: () => 'Send Hi to our WhatsApp number to get started!',
-    keywords: ['book', 'appointment', 'reserve', 'schedule'],
-  },
-  {
-    key: 'cancellation',
-    question: "What's your cancellation policy?",
-    answerFn: () => 'You can cancel up to 4 hours before your booking.',
-    keywords: ['cancel', 'cancellation', 'refund', 'reschedule'],
-  },
-];
+/** A suggested FAQ, filled from the shop's own settings when the card is shown (#1723 F23). */
+interface SuggestedFaq {
+  key: 'hours' | 'location' | 'payment';
+  question: string;
+  answer: string;
+}
+
+const WEEK_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+
+const CHANNEL_NAMES: Record<PaymentChannel, string> = {
+  card: 'card',
+  bank_transfer: 'bank transfer',
+  ussd: 'USSD',
+  qr: 'QR code',
+  mobile_money: 'mobile money',
+};
+
+/** Same condition that shows "Accepted Payment Methods" in Settings → Payments. */
+const PAYMENT_CAPABILITIES = ['payment', 'ordering', 'ticketing', 'crowdfunding'];
+
+/** "a", "a or b", "a, b or c". */
+function joinWithOr(items: string[]): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+/** One line per day, Monday to Sunday; a day missing from the settings is left out. */
+function hoursAnswer(hours: Record<string, { open?: string; close?: string; closed?: boolean }> | null): string | null {
+  if (!hours || Object.keys(hours).length === 0) return null;
+  const lines = WEEK_DAYS.filter(day => hours[day]).map(day => {
+    const schedule = hours[day];
+    const name = day.charAt(0).toUpperCase() + day.slice(1);
+    return schedule.closed ? `${name}: Closed` : `${name}: ${schedule.open} - ${schedule.close}`;
+  });
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
+function locationAnswer(address: string | null | undefined, city: string | null | undefined): string | null {
+  const place = (address || '').trim();
+  if (!place) return null;
+  const town = (city || '').trim();
+  const withCity = town && !place.toLowerCase().includes(town.toLowerCase());
+  return withCity ? `We are located at ${place}, ${town}.` : `We are located at ${place}.`;
+}
+
+/** The methods the shop's Payments tab shows as ticked for its country, in the tab's order. */
+function paymentAnswer(paymentChannels: unknown, countryCode: string | null | undefined): string | null {
+  const country = countryCode || 'NG';
+  const stored = withAlwaysOnPaystackChannels(storedPaymentChannels(paymentChannels));
+  const ticked = new Set<string>(stored ?? ALL_CHANNELS);
+  const names = CHANNEL_CONFIG
+    .filter(ch => (ch.countries === null || ch.countries.includes(country)) && ticked.has(ch.id))
+    .map(ch => CHANNEL_NAMES[ch.id]);
+  return names.length > 0 ? `You can pay by ${joinWithOr(names)}.` : null;
+}
+
+function buildSuggestedFaqs(business: Business): SuggestedFaq[] {
+  const suggestions: SuggestedFaq[] = [];
+  const hours = hoursAnswer(business.operating_hours);
+  if (hours) suggestions.push({ key: 'hours', question: 'What are your hours?', answer: hours });
+  const location = locationAnswer(business.address, business.city);
+  if (location) suggestions.push({ key: 'location', question: 'Where are you located?', answer: location });
+  if ((business.capabilities || []).some(cap => PAYMENT_CAPABILITIES.includes(cap))) {
+    const payment = paymentAnswer((business as unknown as { payment_channels?: unknown }).payment_channels, business.country_code);
+    if (payment) suggestions.push({ key: 'payment', question: 'How can I pay?', answer: payment });
+  }
+  return suggestions;
+}
+
+/** Shown under the header when the shop page is switched off, so no FAQ is visible anywhere (#1723 F24). */
+const SHOP_OFF_NOTE = "Your shop page is switched off, so customers can't see these yet.";
 
 type ViewMode = 'list' | 'add' | 'edit';
 
@@ -64,14 +100,12 @@ export default function FAQPage() {
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState<ViewMode>('list');
 
-  // Form state
+  // Form state. Keywords are no longer edited here (#1723 F15); an edit keeps the saved ones unchanged.
   const [formId, setFormId] = useState<string | null>(null);
   const [formQuestion, setFormQuestion] = useState('');
   const [formAnswer, setFormAnswer] = useState('');
-  const [formKeywordsInput, setFormKeywordsInput] = useState('');
   const [formKeywords, setFormKeywords] = useState<string[]>([]);
   const [formIsActive, setFormIsActive] = useState(true);
-  const [formHitCount, setFormHitCount] = useState(0);
 
   const fetchFaqs = useCallback(async () => {
     try {
@@ -93,10 +127,8 @@ export default function FAQPage() {
     setFormId(null);
     setFormQuestion('');
     setFormAnswer('');
-    setFormKeywordsInput('');
     setFormKeywords([]);
     setFormIsActive(true);
-    setFormHitCount(0);
   }
 
   function openAdd() {
@@ -109,39 +141,14 @@ export default function FAQPage() {
     setFormQuestion(faq.question);
     setFormAnswer(faq.answer);
     setFormKeywords(faq.keywords || []);
-    setFormKeywordsInput('');
     setFormIsActive(faq.is_active);
-    setFormHitCount(faq.hit_count || 0);
     setView('edit');
-  }
-
-  function handleKeywordsKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault();
-      const value = formKeywordsInput.trim().replace(/,/g, '');
-      if (value && !formKeywords.includes(value)) {
-        setFormKeywords((prev) => [...prev, value]);
-      }
-      setFormKeywordsInput('');
-    }
-  }
-
-  function removeKeyword(keyword: string) {
-    setFormKeywords((prev) => prev.filter((k) => k !== keyword));
   }
 
   async function handleSave() {
     if (!formQuestion.trim() || !formAnswer.trim()) return;
     setSaving(true);
-
-    // Collect any remaining text in the keywords input
     const finalKeywords = [...formKeywords];
-    if (formKeywordsInput.trim()) {
-      const remaining = formKeywordsInput.trim().split(',').map((s) => s.trim()).filter(Boolean);
-      remaining.forEach((k) => {
-        if (!finalKeywords.includes(k)) finalKeywords.push(k);
-      });
-    }
 
     try {
       const res = view === 'edit' && formId
@@ -165,6 +172,7 @@ export default function FAQPage() {
               question: formQuestion.trim(),
               answer: formAnswer.trim(),
               keywords: finalKeywords,
+              isActive: formIsActive,
             }),
           });
       if (!res.ok) {
@@ -189,18 +197,18 @@ export default function FAQPage() {
     fetchFaqs();
   }
 
-  async function handleAddSuggested(suggested: (typeof SUGGESTED_FAQS)[number]) {
+  /** Saves a copy of the suggestion as shown; it does not update if the settings change later. */
+  async function handleAddSuggested(suggested: SuggestedFaq) {
     setSaving(true);
     try {
-      const answer = suggested.answerFn(business as never);
       await fetch('/api/faq', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           businessId: business.id,
           question: suggested.question,
-          answer,
-          keywords: suggested.keywords,
+          answer: suggested.answer,
+          keywords: [],
         }),
       });
       fetchFaqs();
@@ -211,6 +219,12 @@ export default function FAQPage() {
 
   // Check which suggested FAQs already exist
   const existingQuestions = faqs.map((f) => f.question.toLowerCase());
+  const suggestedFaqs = buildSuggestedFaqs(business);
+  const shopPageOff = isWebShopOff({
+    status: business.status,
+    messaging_suspended: business.messaging_suspended,
+    web_shop_enabled: business.metadata?.web_shop_enabled,
+  });
 
   if (loading) {
     return (
@@ -266,41 +280,9 @@ export default function FAQPage() {
                 value={formAnswer}
                 onChange={(e) => setFormAnswer(e.target.value)}
                 rows={4}
-                placeholder="The response that will be sent to the customer..."
+                placeholder="The answer customers will see on your shop's web page..."
                 className="w-full rounded-lg border border-gray-200 px-3 py-3 text-sm outline-none focus:border-brand"
               />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Keywords</label>
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
-                {formKeywords.map((kw) => (
-                  <span
-                    key={kw}
-                    className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-700"
-                  >
-                    {kw}
-                    <button
-                      type="button"
-                      onClick={() => removeKeyword(kw)}
-                      className="ml-0.5 text-brand-400 hover:text-brand-700"
-                    >
-                      x
-                    </button>
-                  </span>
-                ))}
-                <input
-                  type="text"
-                  value={formKeywordsInput}
-                  onChange={(e) => setFormKeywordsInput(e.target.value)}
-                  onKeyDown={handleKeywordsKeyDown}
-                  placeholder={formKeywords.length === 0 ? 'Type a keyword and press Enter or comma...' : 'Add more...'}
-                  className="min-w-[120px] flex-1 border-none bg-transparent py-0.5 text-sm outline-none"
-                />
-              </div>
-              <p className="mt-1 text-xs text-gray-400">
-                Press Enter or comma to add a keyword. These help match customer messages to this FAQ.
-              </p>
             </div>
           </div>
 
@@ -310,18 +292,10 @@ export default function FAQPage() {
 
             <ToggleRow
               label="Active"
-              description="Auto-respond when customers ask this question"
+              description="Show this question on your shop's web page"
               checked={formIsActive}
               onChange={(v) => setFormIsActive(v)}
             />
-
-            {view === 'edit' && (
-              <div className="rounded-lg border border-gray-100 bg-gray-50 p-4">
-                <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Hit Count</p>
-                <p className="mt-1 text-lg font-bold text-gray-900">{formHitCount}</p>
-                <p className="mt-0.5 text-xs text-gray-400">Times this FAQ auto-responded</p>
-              </div>
-            )}
           </div>
         </div>
 
@@ -361,14 +335,17 @@ export default function FAQPage() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="pr-4">
-          <h1 className="text-2xl font-bold text-gray-900">FAQ Bot</h1>
+          <h1 className="text-2xl font-bold text-gray-900">FAQs</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Auto-respond to common customer questions via WhatsApp
+            Answers to common questions, shown on your shop&apos;s web page.
           </p>
+          {shopPageOff && (
+            <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{SHOP_OFF_NOTE}</p>
+          )}
           <PageHelp
             pageKey="faq"
-            title="Auto-Replies"
-            description="Set up automatic responses for common questions. Configure business hours and away messages."
+            title="FAQs"
+            description="Add answers to common questions. They show at the bottom of your shop's web page."
           />
         </div>
         <button
@@ -383,7 +360,7 @@ export default function FAQPage() {
       <div className="mt-6 space-y-3">
         {faqs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-gray-200 p-12 text-center">
-            <p className="text-sm text-gray-500">No FAQs yet. Add your first FAQ to auto-respond to customer questions.</p>
+            <p className="text-sm text-gray-500">No FAQs yet. Add your first question and answer to show it on your shop&apos;s web page.</p>
             <button
               onClick={openAdd}
               className="mt-4 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600"
@@ -417,26 +394,10 @@ export default function FAQPage() {
                     {faq.answer}
                   </p>
 
-                  {/* Keywords */}
-                  {faq.keywords && faq.keywords.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-1.5 pl-7">
-                      {faq.keywords.map((kw) => (
-                        <span
-                          key={kw}
-                          className="inline-flex rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-600"
-                        >
-                          {kw}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
 
-                {/* Right side: hit count and status */}
+                {/* Right side: status */}
                 <div className="flex shrink-0 flex-col items-end gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">
-                    {faq.hit_count || 0} hits
-                  </span>
                   {!faq.is_active && (
                     <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500">
                       Inactive
@@ -449,7 +410,8 @@ export default function FAQPage() {
         )}
       </div>
 
-      {/* Suggested FAQs */}
+      {/* Suggested FAQs, filled from the shop's own settings (#1723 F23) */}
+      {suggestedFaqs.length > 0 && (
       <div className="mt-10">
         <h2 className="text-lg font-semibold text-gray-900">Suggested FAQs</h2>
         <p className="mt-1 text-sm text-gray-500">
@@ -457,9 +419,8 @@ export default function FAQPage() {
         </p>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          {SUGGESTED_FAQS.map((suggested) => {
+          {suggestedFaqs.map((suggested) => {
             const alreadyExists = existingQuestions.includes(suggested.question.toLowerCase());
-            const previewAnswer = suggested.answerFn(business as never);
 
             return (
               <div
@@ -470,18 +431,8 @@ export default function FAQPage() {
               >
                 <h4 className="text-sm font-bold text-gray-900">{suggested.question}</h4>
                 <p className="mt-2 line-clamp-3 whitespace-pre-line text-xs text-gray-600">
-                  {previewAnswer}
+                  {suggested.answer}
                 </p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {suggested.keywords.map((kw) => (
-                    <span
-                      key={kw}
-                      className="inline-flex rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-500"
-                    >
-                      {kw}
-                    </span>
-                  ))}
-                </div>
                 <div className="mt-4">
                   {alreadyExists ? (
                     <span className="inline-flex items-center gap-1 text-xs font-medium text-green-600">
@@ -505,6 +456,7 @@ export default function FAQPage() {
           })}
         </div>
       </div>
+      )}
     </div>
   );
 }
