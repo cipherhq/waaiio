@@ -1816,6 +1816,43 @@ describe('#1790: a live chat the shared number cannot select', () => {
     expect(await q('SELECT is_active, current_step FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, current_step: step }]);
   });
 
+  // The check behind the unfinished-chat line (Graphify 5120593288): true only for a chat that really holds something.
+  describe('unfinishedChatBlocksSelection', () => {
+    const blocks = async (shop: Shop, from: string, id: string) => {
+      const { BotService } = await import('@/lib/bot/bot.service');
+      const bot = new BotService(service as unknown as SupabaseClient, {} as never, {} as never, {} as never);
+      return (bot as unknown as { unfinishedChatBlocksSelection: (f: string, b: string, c: string, s: string) => Promise<boolean> })
+        .unfinishedChatBlocksSelection(from, shop.id, SHARED.id, id);
+    };
+
+    it('an unstamped chat with nothing in it: false, so no unfinished-chat line', async () => {
+      const shop = await makeShop(), from = customer();
+      expect(await blocks(shop, from, await unstamped(shop, from))).toBe(false);
+    });
+
+    it('an unstamped chat holding money in progress: true', async () => {
+      const shop = await makeShop(), from = customer();
+      expect(await blocks(shop, from, await unstamped(shop, from, { payment_reference: 'PAY-1790' }))).toBe(true);
+    });
+
+    it('a chat stamped with another number: true', async () => {
+      const shop = await makeShop(), from = customer();
+      expect(await blocks(shop, from, await unstamped(shop, from, { _inbound_channel_id: SHARED2.id }))).toBe(true);
+    });
+
+    it('a chat stamped with this number: false (the stamp is not the cause)', async () => {
+      const shop = await makeShop(), from = customer();
+      expect(await blocks(shop, from, await unstamped(shop, from, { _inbound_channel_id: SHARED.id, payment_reference: 'PAY-1790' }))).toBe(false);
+    });
+
+    it('an unstamped chat held by an open staff chat: true', async () => {
+      const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
+      await q(`INSERT INTO chat_conversations (business_id, customer_phone, customer_name, status, bot_session_id, last_message_at)
+        VALUES ($1, $2, 'Ada', 'open', $3, now())`, [shop.id, `+${from}`, old]);
+      expect(await blocks(shop, from, old)).toBe(true);
+    });
+  });
+
   it('with a booking linked to it: it is kept as it was, and a customer who chose another shop before is told about the unfinished chat, not silence', async () => {
     const shop = await makeShop(), other = await makeShop(), from = customer();
     await text(SHARED, from, other.code); // the shared number's selection is another shop

@@ -3588,7 +3588,7 @@ export class BotService {
             await this.sendPlatformText(from, guidance);
           } else if (current.data.version === (_pickerSelection?.conversationVersion ?? sharedConversation.version)
             && this.messageSender.enterPlatformDiscovery
-            && await this.unfinishedChatBlocksSelection(businessId, sharedConversation.channelId, session.id)) {
+            && await this.unfinishedChatBlocksSelection(from, businessId, sharedConversation.channelId, session.id)) {
             // #1790, Owner wording 2027-01-01: the selection did not move, and the refusal came only from this
             // customer's own live chat with the shop, which the shared number cannot select (kept because it
             // holds work, money or a staff chat, or because it belongs to another number). Any other cause of
@@ -6881,26 +6881,38 @@ export class BotService {
     return !!error || !!data;
   }
 
-  /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
   /**
-   * #1790: true only when select_shared_conversation refused this session for its channel stamp alone. The row is
-   * this shop's live chat, not stamped with this shared number, while the shop and the number still pass every
-   * other check the function makes (M493). Any other cause, or a failed read, returns false.
+   * #1790: true only when select_shared_conversation refused this session for its channel stamp alone, and the chat
+   * is really unfinished. The row is this shop's live chat, not stamped with this shared number, while the shop and
+   * the number still pass every other check the function makes (M493). An unstamped row must also hold something,
+   * the same conditions that keep it on the insert path: money in progress, linked work or an open staff chat (a
+   * row stamped with another number is a real chat there). Any other cause returns false, and so does a failed read
+   * of the row, the shop, the number or the staff chats. A failed linked-work read counts as linked work, as on the
+   * insert path, which kept the row for that reason.
    */
-  private async unfinishedChatBlocksSelection(businessId: string, channelId: string, sessionId: string): Promise<boolean> {
+  private async unfinishedChatBlocksSelection(from: string, businessId: string, channelId: string, sessionId: string): Promise<boolean> {
     const [row, biz, channel] = await Promise.all([
-      this.supabase.from('bot_sessions').select('business_id, is_active, expires_at, session_data').eq('id', sessionId).maybeSingle(),
+      this.supabase.from('bot_sessions').select('business_id, is_active, expires_at, current_step, session_data').eq('id', sessionId).maybeSingle(),
       this.supabase.from('businesses').select('status, wa_method, assigned_channel_id').eq('id', businessId).maybeSingle(),
       this.supabase.from('whatsapp_channels').select('channel_type, is_active, connection_status').eq('id', channelId).maybeSingle(),
     ]);
     if (row.error || biz.error || channel.error || !row.data || !biz.data || !channel.data) return false;
-    const s = row.data as { business_id: string | null; is_active: boolean; expires_at: string | null; session_data: Record<string, unknown> | null };
-    return s.business_id === businessId && s.is_active && !!s.expires_at && Date.parse(s.expires_at) > Date.now()
-      && (s.session_data?._inbound_channel_id ?? null) !== channelId
+    const s = row.data as { business_id: string | null; is_active: boolean; expires_at: string | null;
+      current_step: string | null; session_data: Record<string, unknown> | null };
+    const stamp = s.session_data?._inbound_channel_id ?? null;
+    const blockedByStamp = s.business_id === businessId && s.is_active && !!s.expires_at && Date.parse(s.expires_at) > Date.now()
+      && stamp !== channelId
       && biz.data.status === 'active' && biz.data.wa_method === 'shared' && biz.data.assigned_channel_id === channelId
       && channel.data.channel_type === 'shared' && channel.data.is_active === true && channel.data.connection_status === 'active';
+    if (!blockedByStamp) return false;
+    if (stamp !== null || holdsMoneyInProgress(s)) return true;
+    if (!await sessionHasNoLinkedWork(this.supabase, sessionId, businessId, from)) return true;
+    const staff = await this.supabase.from('chat_conversations').select('id', { count: 'exact', head: true })
+      .eq('bot_session_id', sessionId).in('status', ['open', 'pending']);
+    return !staff.error && (staff.count ?? 0) > 0;
   }
 
+  /** answerMovedShop for a shop that is not loaded yet, with the checks a new message about it gets. */
   private async answerIfShopMoved(from: string, businessId: string): Promise<boolean> {
     const { data, error } = await this.supabase.from('businesses')
       .select('id, name, bot_code, wa_method, assigned_channel_id, whatsapp_channel_id, status, messaging_suspended, metadata')
