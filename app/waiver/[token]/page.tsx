@@ -43,8 +43,9 @@ export default function WaiverSignPage() {
   const [medicalConditions, setMedicalConditions] = useState('');
   const [allergies, setAllergies] = useState('');
 
-  // Age verification
-  const [isAdult, setIsAdult] = useState(true);
+  // Age verification. Starts unticked (Owner decision #1815): an adult must tick it, otherwise the
+  // guardian section below is required before signing.
+  const [isAdult, setIsAdult] = useState(false);
   const [guardianName, setGuardianName] = useState('');
   const [guardianRelationship, setGuardianRelationship] = useState('');
   const [guardianHasDrawn, setGuardianHasDrawn] = useState(false);
