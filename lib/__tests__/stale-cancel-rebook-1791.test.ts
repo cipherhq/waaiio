@@ -43,8 +43,9 @@ const IDENTITY = { _inbound_channel_id: 'channel-1791', first_name: 'Ada', last_
 
 type Db = ReturnType<typeof mockDb>;
 /** `cancel`: 'confirmed' = payment already confirmed the booking, so the guarded cancel updates nothing;
- *  'failed' = the cancel update errors and the booking is still pending. */
-type CancelMode = 'ok' | 'confirmed' | 'failed';
+ *  'failed' = the cancel update errors and the booking is still pending;
+ *  'in_progress' = the update matches nothing (not pending) and the booking is in another, non-cancelled status. */
+type CancelMode = 'ok' | 'confirmed' | 'failed' | 'in_progress';
 function mockDb(cancel: CancelMode = 'ok') {
   const touched: string[] = [];
   const from = vi.fn((table: string) => {
@@ -53,9 +54,9 @@ function mockDb(cancel: CancelMode = 'ok') {
       chain[m] = vi.fn(() => chain);
     }
     chain.eq = vi.fn((_col: string, value: unknown) => { touched.push(String(value)); return chain; });
-    chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (cancel === 'confirmed' ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' } : cancel === 'failed' ? { ...COMMITTED, status: 'pending', deposit_status: 'unpaid' } : COMMITTED) : null, error: null }));
+    chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (cancel === 'confirmed' ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' } : cancel === 'failed' ? { ...COMMITTED, status: 'pending', deposit_status: 'unpaid' } : cancel === 'in_progress' ? { ...COMMITTED, status: 'in_progress', deposit_status: 'unpaid' } : COMMITTED) : null, error: null }));
     chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
-    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(cancel === 'failed' ? { data: null, error: { message: 'db down' }, count: 0 } : { data: cancel === 'confirmed' ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
+    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(cancel === 'failed' ? { data: null, error: { message: 'db down' }, count: 0 } : { data: cancel === 'confirmed' || cancel === 'in_progress' ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
     return chain;
   });
   const created = { id: 'bk-new', reference_code: 'NEW1', slot_available: true, booking_id: 'bk-new' };
@@ -166,8 +167,11 @@ describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
     expect(ctx.sender.sendText).not.toHaveBeenCalled();
   });
 
-  it.each(['create_booking', 'saved_card_prompt', 'confirmation'] as const)('Cancel at %s when the cancel fails: not reported as cancelled, booking reference kept, stays on the step to retry (Graphify 5119911607)', async stepId => {
-    const ctx = ctxFor(inProgress(), stepId, 'failed');
+  it.each([
+    ...(['create_booking', 'saved_card_prompt', 'confirmation'] as const).map(s => [s, 'failed'] as const),
+    ...(['create_booking', 'saved_card_prompt', 'confirmation'] as const).map(s => [s, 'in_progress'] as const),
+  ])('Cancel at %s when the booking was not cancelled (%s): not reported as cancelled, booking reference kept, stays on the step to retry (Graphify 5119911607, 5120165307)', async (stepId, mode) => {
+    const ctx = ctxFor(inProgress(), stepId, mode);
     const step = getStep(await flow(), stepId);
     const v = await step.validate(stepId === 'create_booking' ? 'cancel_booking' : 'go_back', ctx);
     expect(v.valid).toBe(false);

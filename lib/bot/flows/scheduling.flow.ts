@@ -4677,10 +4677,10 @@ export const schedulingFlow: FlowDefinition = {
                 // #389 B1: Stage-3 owns customer confirmation — suppress flow-level sendText
                 return { valid: true, data: { _action: 'already_confirmed' } };
               }
-              // #1791: the cancel did not happen (the update or the re-read failed, or the booking is still pending).
-              // Say so and stay on this step with the booking kept, so Cancel can be tried again; never report it as
-              // cancelled. A booking already cancelled (a repeat tap) still reads as cancelled, as before.
-              if (cancelError || readError || bk?.status === 'pending') {
+              // #1791: report "cancelled" only when the booking now reads cancelled (a repeat tap) or no longer exists.
+              // Otherwise (the update or re-read failed, or it is still pending or in any other status) say so and stay
+              // on this step with the booking kept, so Cancel can be tried again.
+              if (cancelError || readError || (bk && bk.status !== 'cancelled')) {
                 return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'nav.cancel_retry') };
               }
             }
