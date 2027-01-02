@@ -244,7 +244,7 @@ Owner-approved 2026-12-17. The rules are in `scripts/agent-guard-rails.mjs`; the
 
 ## CI Process (three-level)
 
-Full GitHub Actions CI runs on every PR push and is the merge evidence. Validate locally first; do not iterate on CI.
+Full GitHub Actions CI runs on every PR push and is the merge evidence, except that its PostgreSQL jobs report "skipped" when the `db-scope` job finds nothing database-relevant in the PR (Owner decision 2027-01-01, coordinator chat; `scripts/ci/db-scope.mjs`, failing open). Every database job still runs on push to main, on `workflow_dispatch` and on `merge_group`. Validate locally first; do not iterate on CI.
 
 ### Level 1: Changed-area preflight (every commit)
 Run focused tests for the files you changed:

@@ -11,8 +11,12 @@ name: CI
 #    (main + the queued PR). Inert until the Owner turns the queue on in the
 #    protect-main ruleset; the commit tested is the commit that lands on main.
 #
-# The full job suite is NEVER weakened, skipped, or path-filtered.
-# All jobs run identically regardless of trigger.
+# The full job suite is never weakened or path-filtered. One exception (Owner
+# decision 2027-01-01, coordinator chat): on a pull request the db-scope job may
+# report that nothing changed can affect the PostgreSQL jobs, which then report
+# "skipped" (a passing result) and the Migration validation check prints "not
+# applicable". Every database job still runs on push to main, on
+# workflow_dispatch and on merge_group, and on any doubt (scripts/ci/db-scope.mjs).
 
 on:
   push:
@@ -42,6 +46,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # ── Database scope (Owner decision 2027-01-01, coordinator chat) ──
+  # Decides whether the PostgreSQL jobs are needed. Pull requests only: every other
+  # event gets run_db=true. Fails open: any doubt, error or empty answer runs them all.
+  db-scope:
+    name: Database scope
+    runs-on: ubuntu-24.04
+    outputs:
+      run_db: ${{ steps.scope.outputs.run_db }}
+      reason: ${{ steps.scope.outputs.reason }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+
+      - name: Decide whether the database jobs are needed
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The decision runs the scope script from the base commit, never the pull request's own copy, so a pull
+        # request cannot change the rule that decides its own checks (Graphify 5120388826). A base without the
+        # script, any other event, or any failure runs every database job.
+        run: |
+          fail_open() { echo "run_db=true" >> "$GITHUB_OUTPUT"; echo "reason=$1" >> "$GITHUB_OUTPUT"; echo "run_db=true ($1)"; }
+          if [ "$EVENT_NAME" != "pull_request" ]; then fail_open "event $EVENT_NAME runs every job"; exit 0; fi
+          SCRIPT="$RUNNER_TEMP/db-scope-base.mjs"
+          if ! git show "$BASE_SHA:scripts/ci/db-scope.mjs" > "$SCRIPT" 2>/dev/null; then fail_open "scope script not on the base commit"; exit 0; fi
+          node "$SCRIPT" --event "$EVENT_NAME" --base "$BASE_SHA" --head "$HEAD_SHA" || fail_open "scope script failed"
+
   # ── Main Application ──
   main-app:
     name: Main App (lint, test, build)
@@ -432,6 +472,8 @@ jobs:
   # ── Migration Validation (real PostgreSQL — 3 parallel shards) ──
   migration-shard-a:
     name: "Migration validation (shard a)"
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-24.04
 
     env:
@@ -2073,6 +2115,8 @@ jobs:
 
   migration-shard-b:
     name: "Migration validation (shard b)"
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-24.04
 
     services:
@@ -4952,6 +4996,8 @@ jobs:
   # so the migration author can commit them.
   catalog-oracle:
     name: "Catalog oracle (PostgreSQL 17)"
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -8089,22 +8135,41 @@ jobs:
   migrations:
     name: Migration validation
     runs-on: ubuntu-24.04
-    needs: [migration-shard-a, migration-shard-b, catalog-oracle, merchant-tax-postgres-tests]
+    needs: [db-scope, migration-shard-a, migration-shard-b, catalog-oracle, merchant-tax-postgres-tests]
     if: always()
     steps:
       - name: Check shard results
+        env:
+          RUN_DB: ${{ needs.db-scope.outputs.run_db }}
+          SCOPE_REASON: ${{ needs.db-scope.outputs.reason }}
+          SHARD_A: ${{ needs.migration-shard-a.result }}
+          SHARD_B: ${{ needs.migration-shard-b.result }}
+          ORACLE: ${{ needs.catalog-oracle.result }}
+          MERCHANT_TAX: ${{ needs.merchant-tax-postgres-tests.result }}
         run: |
-          if [ "${{ needs.migration-shard-a.result }}" != "success" ] || \
-             [ "${{ needs.migration-shard-b.result }}" != "success" ] || \
-             [ "${{ needs.catalog-oracle.result }}" != "success" ] || \
-             [ "${{ needs.merchant-tax-postgres-tests.result }}" != "success" ]; then
-            echo "❌ One or more migration checks failed."
-            echo "Shard A: ${{ needs.migration-shard-a.result }}"
-            echo "Shard B: ${{ needs.migration-shard-b.result }}"
-            echo "Catalog oracle (PG17): ${{ needs.catalog-oracle.result }}"
-            echo "Merchant tax authority (PG17): ${{ needs.merchant-tax-postgres-tests.result }}"
-            exit 1
+          echo "Shard A: $SHARD_A"
+          echo "Shard B: $SHARD_B"
+          echo "Catalog oracle (PG17): $ORACLE"
+          echo "Merchant tax authority (PG17): $MERCHANT_TAX"
+          echo "Database scope: run_db=${RUN_DB:-(empty)} (${SCOPE_REASON:-no reason})"
+          if [ "$RUN_DB" = "false" ]; then
+            # Skipped by db-scope (Owner decision 2027-01-01): each check must be skipped, or have passed.
+            for r in "$SHARD_A" "$SHARD_B" "$ORACLE" "$MERCHANT_TAX"; do
+              if [ "$r" != "skipped" ] && [ "$r" != "success" ]; then
+                echo "❌ A migration check ran and did not pass ($r)."
+                exit 1
+              fi
+            done
+            echo "not applicable: no database-relevant change ($SCOPE_REASON)"
+            exit 0
           fi
+          # Any other answer, including an empty one, means every check had to run and pass.
+          for r in "$SHARD_A" "$SHARD_B" "$ORACLE" "$MERCHANT_TAX"; do
+            if [ "$r" != "success" ]; then
+              echo "❌ One or more migration checks failed."
+              exit 1
+            fi
+          done
           echo "All migration shards and the catalog oracle passed"
 
   # ── Engineering Governance ──
@@ -8341,6 +8406,8 @@ jobs:
 
   security-acl-tests:
     name: P0 security ACL tests (disposable PG)
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -8480,6 +8547,8 @@ jobs:
 
   orphan-db-tests:
     name: Orphaned DB safety suites (disposable PG)
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -8527,6 +8596,8 @@ jobs:
 
   engage-acl-tests:
     name: Engage segments ACL tests (disposable PG)
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -8619,6 +8690,8 @@ jobs:
 
   private-storage-tests:
     name: Private storage authorization (disposable PG)
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -8656,6 +8729,8 @@ jobs:
 
   admin-business-save-tests:
     name: Admin business saves (disposable PG)
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -8693,6 +8768,8 @@ jobs:
 
   merchant-tax-postgres-tests:
     name: Merchant tax authority (disposable PG17, zero skips)
+    needs: db-scope
+    if: ${{ !cancelled() && needs.db-scope.outputs.run_db != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
