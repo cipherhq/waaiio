@@ -4661,7 +4661,7 @@ export const schedulingFlow: FlowDefinition = {
           const d = ctx.session.session_data;
           let bookingCancelledNow = false;
           if (d.booking_id) {
-            const { data: cancelResult } = await ctx.supabase
+            const { data: cancelResult, error: cancelError } = await ctx.supabase
               .from('bookings')
               .update({ status: 'cancelled' })
               .eq('id', d.booking_id as string)
@@ -4671,11 +4671,17 @@ export const schedulingFlow: FlowDefinition = {
 
             if (!cancelResult?.length) {
               // Booking is no longer pending — payment may have confirmed it
-              const { data: bk } = await ctx.supabase.from('bookings')
+              const { data: bk, error: readError } = await ctx.supabase.from('bookings')
                 .select('status, deposit_status').eq('id', d.booking_id as string).single();
               if (bk?.deposit_status === 'paid' || bk?.status === 'confirmed') {
                 // #389 B1: Stage-3 owns customer confirmation — suppress flow-level sendText
                 return { valid: true, data: { _action: 'already_confirmed' } };
+              }
+              // #1791: the cancel did not happen (the update or the re-read failed, or the booking is still pending).
+              // Say so and stay on this step with the booking kept, so Cancel can be tried again; never report it as
+              // cancelled. A booking already cancelled (a repeat tap) still reads as cancelled, as before.
+              if (cancelError || readError || bk?.status === 'pending') {
+                return { valid: false, errorMessage: getFlowCopy(ctx.copyLang, 'nav.cancel_retry') };
               }
             }
           }

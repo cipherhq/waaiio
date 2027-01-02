@@ -42,8 +42,10 @@ const COMMITTED = {
 const IDENTITY = { _inbound_channel_id: 'channel-1791', first_name: 'Ada', last_name: 'Obi', capabilities: ['scheduling', 'class_booking', 'table_reservation'] };
 
 type Db = ReturnType<typeof mockDb>;
-/** `confirmedByPayment`: the pending booking was already confirmed by payment, so the guarded cancel updates nothing. */
-function mockDb(confirmedByPayment = false) {
+/** `cancel`: 'confirmed' = payment already confirmed the booking, so the guarded cancel updates nothing;
+ *  'failed' = the cancel update errors and the booking is still pending. */
+type CancelMode = 'ok' | 'confirmed' | 'failed';
+function mockDb(cancel: CancelMode = 'ok') {
   const touched: string[] = [];
   const from = vi.fn((table: string) => {
     const chain: Record<string, unknown> = {};
@@ -51,9 +53,9 @@ function mockDb(confirmedByPayment = false) {
       chain[m] = vi.fn(() => chain);
     }
     chain.eq = vi.fn((_col: string, value: unknown) => { touched.push(String(value)); return chain; });
-    chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (confirmedByPayment ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' } : COMMITTED) : null, error: null }));
+    chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (cancel === 'confirmed' ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' } : cancel === 'failed' ? { ...COMMITTED, status: 'pending', deposit_status: 'unpaid' } : COMMITTED) : null, error: null }));
     chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
-    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: confirmedByPayment ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
+    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(cancel === 'failed' ? { data: null, error: { message: 'db down' }, count: 0 } : { data: cancel === 'confirmed' ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
     return chain;
   });
   const created = { id: 'bk-new', reference_code: 'NEW1', slot_available: true, booking_id: 'bk-new' };
@@ -67,9 +69,9 @@ function mockDb(confirmedByPayment = false) {
   return { from, rpc, touched };
 }
 
-function ctxFor(sessionData: Record<string, unknown>, step = 'create_booking', confirmedByPayment = false): FlowContext & { supabase: Db } {
+function ctxFor(sessionData: Record<string, unknown>, step = 'create_booking', cancel: CancelMode = 'ok'): FlowContext & { supabase: Db } {
   return {
-    supabase: mockDb(confirmedByPayment) as never,
+    supabase: mockDb(cancel) as never,
     sender: { sendText: vi.fn() } as never,
     standalone: { getBotTemplates: vi.fn(async () => ({})), checkTierLimits: vi.fn(async () => ({ allowed: true })), fillTemplate: vi.fn((t: string) => t) } as never,
     intelligence: { resetAbuse: vi.fn() } as never,
@@ -164,8 +166,18 @@ describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
     expect(ctx.sender.sendText).not.toHaveBeenCalled();
   });
 
+  it.each(['create_booking', 'saved_card_prompt', 'confirmation'] as const)('Cancel at %s when the cancel fails: not reported as cancelled, booking reference kept, stays on the step to retry (Graphify 5119911607)', async stepId => {
+    const ctx = ctxFor(inProgress(), stepId, 'failed');
+    const step = getStep(await flow(), stepId);
+    const v = await step.validate(stepId === 'create_booking' ? 'cancel_booking' : 'go_back', ctx);
+    expect(v.valid).toBe(false);
+    expect(v.errorMessage).toContain('Something went wrong while cancelling');
+    expect(ctx.sender.sendText).not.toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Booking cancelled') }));
+    expect(ctx.session.session_data).toMatchObject({ booking_id: 'bk-old', reference_code: 'OLD1' });
+  });
+
   it.each(['saved_card_prompt', 'confirmation'] as const)('Cancel at %s after payment already confirmed the booking: flow ends, booking kept (payment confirmation replies, as at create_booking)', async stepId => {
-    const ctx = ctxFor(inProgress(), stepId, true);
+    const ctx = ctxFor(inProgress(), stepId, 'confirmed');
     expect(await cancelAt(stepId, ctx)).toBeNull();
     expect(ctx.session.session_data).toMatchObject({ booking_id: 'bk-old', reference_code: 'OLD1' });
     expect(ctx.sender.sendText).not.toHaveBeenCalled();
