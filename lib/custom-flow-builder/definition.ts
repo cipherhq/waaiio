@@ -1,5 +1,5 @@
 import type { CustomFlowAskNode, CustomFlowHandoffNode, CustomFlowLookupNode, CustomFlowNode } from '@/lib/bot/custom-flow/types';
-import { withOrderMetadata, type EditableFlow, type FlowOrderMetadata } from './order';
+import { withOrderMetadata, type EditableFlow, type FlowLayoutMetadata, type FlowOrderMetadata } from './order';
 import { readBusinessBindings, readGuided } from '@/lib/bot/custom-flow/data';
 
 export function record(value: unknown): value is Record<string, unknown> {
@@ -91,6 +91,23 @@ export function readDraft(value: unknown, id: string, businessId: string): Edita
       return { members, exit, followsStart: raw.followsStart };
     });
     definition.editor_order = { version: 1, chains };
+  }
+  if (value.editor_layout !== undefined) {
+    // Canvas card positions (#1566 S1). Structural malformation fails the save;
+    // a position for a step that no longer exists (deleted in list view) is
+    // pruned silently, so node-set drift never blocks a merchant.
+    const metadata = value.editor_layout;
+    if (!record(metadata) || metadata.version !== 1 || !record(metadata.positions)) throw new Error('invalid_layout_metadata');
+    const ids = new Set(nodes.map(node => node.id));
+    // No prototype: step ids are free text, so "__proto__" or "constructor" must stay ordinary keys.
+    const positions: FlowLayoutMetadata['positions'] = Object.create(null);
+    for (const [key, position] of Object.entries(metadata.positions)) {
+      if (!ids.has(key)) continue;
+      if (!record(position) || typeof position.x !== 'number' || !Number.isFinite(position.x)
+        || typeof position.y !== 'number' || !Number.isFinite(position.y)) throw new Error('invalid_layout_metadata');
+      positions[key] = { x: position.x, y: position.y };
+    }
+    definition.editor_layout = { version: 1, positions };
   }
   return withOrderMetadata(definition);
 }

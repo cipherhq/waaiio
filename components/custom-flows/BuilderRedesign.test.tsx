@@ -184,6 +184,22 @@ describe('Inline entries on a list step (#1107)', () => {
     expect(dataPosts().at(-1)!.columns.map((c: { name: string; label: string }) => `${c.name}:${c.label}`)).toEqual(['name:Name', 'day:Day', 'stage:Stage', 'start_time:Set time']);
   });
 
+  it('locks the List/Canvas switch while an entry is being typed, so it is not lost (Codex P1 on #1797)', async () => {
+    await openFlow();
+    const artists = () => card('2. Search Artists');
+    await within(artists()).findByText('Tems');
+    const canvasButton = screen.getByRole('button', { name: 'Canvas view' }) as HTMLButtonElement;
+    expect(canvasButton.disabled).toBe(false);
+    fireEvent.click(within(artists()).getByRole('button', { name: '+ Add artist' }));
+    const form = within(artists()).getByRole('group', { name: 'Add artist' });
+    fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: 'Wizkid' } });
+    expect(canvasButton.disabled).toBe(true);
+    fireEvent.click(canvasButton);
+    // Still the list view, with the typed entry intact.
+    expect(screen.getByRole('button', { name: 'List view' }).getAttribute('aria-pressed')).toBe('true');
+    expect((within(form).getByLabelText(/^Name/) as HTMLInputElement).value).toBe('Wizkid');
+    expect(screen.getByText('Unsaved changes')).toBeTruthy();
+  });
   it('shows why an entry is not shown to people yet', async () => {
     rows['t-artists'].push({ id: 'a2', row_code: 'BURNA', data: { name: 'Burna Boy', day: 'Sunday' }, position: 1, hidden: false, updated_at: 'r0' });
     await openFlow();
