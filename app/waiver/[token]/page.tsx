@@ -106,11 +106,17 @@ export default function WaiverSignPage() {
     ctx.lineJoin = 'round';
   }, []);
 
+  // Sizing a canvas clears it, so each canvas element is set up once, when it first appears.
+  // Setting them up again on every age-box change or submit retry erased a signature already
+  // drawn while the page still counted it as signed (#1815 review, #1841).
+  const setUpCanvases = useRef(new WeakSet<HTMLCanvasElement>());
   useEffect(() => {
     if (state === 'ready') {
       const timer = setTimeout(() => {
-        initCanvas();
-        initGuardianCanvas();
+        const signer = canvasRef.current;
+        if (signer && !setUpCanvases.current.has(signer)) { initCanvas(); setUpCanvases.current.add(signer); }
+        const guardian = guardianCanvasRef.current;
+        if (guardian && !setUpCanvases.current.has(guardian)) { initGuardianCanvas(); setUpCanvases.current.add(guardian); }
       }, 100);
       return () => clearTimeout(timer);
     }
@@ -383,7 +389,12 @@ export default function WaiverSignPage() {
               <input
                 type="checkbox"
                 checked={isAdult}
-                onChange={e => setIsAdult(e.target.checked)}
+                onChange={e => {
+                  setIsAdult(e.target.checked);
+                  // Ticking removes the guardian section and its drawing; a later untick shows a
+                  // blank guardian canvas, so the guardian must sign again (#1841).
+                  if (e.target.checked) setGuardianHasDrawn(false);
+                }}
                 className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
               />
               <span className="text-sm text-gray-600">
