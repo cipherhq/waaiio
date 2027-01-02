@@ -138,6 +138,21 @@ export function isLegacyUnboundAccountSession(session: BotSession | null | undef
     && (!('_step_history' in data) || (Array.isArray(data._step_history) && data._step_history.length === 1 && data._step_history[0] === 'my_account_menu'));
 }
 
+/**
+ * True only when nothing is linked to the session: no order, booking or reservation points at it,
+ * and the customer has no active custom flow at this business. Any read error counts as linked.
+ */
+export async function sessionHasNoLinkedWork(db: SupabaseClient, sessionId: string, businessId: string, from: string): Promise<boolean> {
+  // Ticket purchases and one-time payment requests use bookings/reservations.
+  const [linked, custom] = await Promise.all([
+    Promise.all(['orders','bookings','reservations'].map(table =>
+      db.from(table).select('id', { count: 'exact', head: true }).eq('bot_session_id', sessionId))),
+    db.from('custom_flow_sessions').select('id', { count: 'exact', head: true })
+      .eq('business_id', businessId).eq('whatsapp_number', from).eq('is_active', true),
+  ]);
+  return !custom.error && custom.count === 0 && linked.every(result => !result.error && result.count === 0);
+}
+
 /** Called only by existing explicit merchant-entry or authenticated picker path. */
 export async function retireLegacyUnboundAccountSession(db: SupabaseClient, from: string, profileId: string,
   scope: AccountChannelScope, old: BotSession, picker?: { id?: string; version?: number }): Promise<boolean> {
@@ -161,16 +176,7 @@ export async function retireLegacyUnboundAccountSession(db: SupabaseClient, from
     } else if (selected.session && (selected.session.id !== old.id || selected.session.version !== old.version)) return false;
     return true;
   };
-  const noLinkedWork = async () => {
-    // Ticket purchases and one-time payment requests use bookings/reservations.
-    const [linked, custom] = await Promise.all([
-      Promise.all(['orders','bookings','reservations'].map(table =>
-        db.from(table).select('id', { count: 'exact', head: true }).eq('bot_session_id', old.id))),
-      db.from('custom_flow_sessions').select('id', { count: 'exact', head: true })
-        .eq('business_id', scope.businessId).eq('whatsapp_number', from).eq('is_active', true),
-    ]);
-    return !custom.error && custom.count === 0 && linked.every(result => !result.error && result.count === 0);
-  };
+  const noLinkedWork = () => sessionHasNoLinkedWork(db, old.id, scope.businessId, from);
   if (!await authorized() || !await noLinkedWork() || !await authorized()) return false;
   return retireExact(db, old, async () => await noLinkedWork() && await authorized());
 }
