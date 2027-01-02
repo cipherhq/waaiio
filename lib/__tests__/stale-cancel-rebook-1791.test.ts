@@ -44,8 +44,9 @@ const IDENTITY = { _inbound_channel_id: 'channel-1791', first_name: 'Ada', last_
 type Db = ReturnType<typeof mockDb>;
 /** `cancel`: 'confirmed' = payment already confirmed the booking, so the guarded cancel updates nothing;
  *  'failed' = the cancel update errors and the booking is still pending;
- *  'in_progress' = the update matches nothing (not pending) and the booking is in another, non-cancelled status. */
-type CancelMode = 'ok' | 'confirmed' | 'failed' | 'in_progress';
+ *  'in_progress' = the update matches nothing (not pending) and the booking is in another, non-cancelled status;
+ *  'deleted' = the update matches nothing and the booking row no longer exists (single() would give PGRST116). */
+type CancelMode = 'ok' | 'confirmed' | 'failed' | 'in_progress' | 'deleted';
 function mockDb(cancel: CancelMode = 'ok') {
   const touched: string[] = [];
   const from = vi.fn((table: string) => {
@@ -55,8 +56,13 @@ function mockDb(cancel: CancelMode = 'ok') {
     }
     chain.eq = vi.fn((_col: string, value: unknown) => { touched.push(String(value)); return chain; });
     chain.single = vi.fn(async () => ({ data: table === 'bookings' ? (cancel === 'confirmed' ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' } : cancel === 'failed' ? { ...COMMITTED, status: 'pending', deposit_status: 'unpaid' } : cancel === 'in_progress' ? { ...COMMITTED, status: 'in_progress', deposit_status: 'unpaid' } : COMMITTED) : null, error: null }));
-    chain.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
-    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(cancel === 'failed' ? { data: null, error: { message: 'db down' }, count: 0 } : { data: cancel === 'confirmed' || cancel === 'in_progress' ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
+    // The cancel's re-read (maybeSingle). Only the cancel modes need a row; elsewhere keep the old null.
+    const reread = cancel === 'confirmed' ? { ...COMMITTED, status: 'confirmed', deposit_status: 'paid' }
+      : cancel === 'failed' ? { ...COMMITTED, status: 'pending', deposit_status: 'unpaid' }
+      : cancel === 'in_progress' ? { ...COMMITTED, status: 'in_progress', deposit_status: 'unpaid' } : null;
+    chain.maybeSingle = vi.fn(async () => ({ data: table === 'bookings' ? reread : null, error: null }));
+    if (cancel === 'deleted' && table === 'bookings') chain.single = vi.fn(async () => ({ data: null, error: { code: 'PGRST116', message: 'no rows' } }));
+    chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(cancel === 'failed' ? { data: null, error: { message: 'db down' }, count: 0 } : { data: cancel === 'confirmed' || cancel === 'in_progress' || cancel === 'deleted' ? [] : [{ id: 'bk-old' }], error: null, count: 0 }).then(resolve);
     return chain;
   });
   const created = { id: 'bk-new', reference_code: 'NEW1', slot_available: true, booking_id: 'bk-new' };
@@ -178,6 +184,13 @@ describe('#1791 B1: Cancel leaves no booking or payment to reuse', () => {
     expect(v.errorMessage).toContain('Something went wrong while cancelling');
     expect(ctx.sender.sendText).not.toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Booking cancelled') }));
     expect(ctx.session.session_data).toMatchObject({ booking_id: 'bk-old', reference_code: 'OLD1' });
+  });
+
+  it.each(['create_booking', 'saved_card_prompt', 'confirmation'] as const)('Cancel at %s when the booking no longer exists: reported as cancelled and back to the menu, not stuck on "try again" (Graphify 5120375022, Graphite 5120197298)', async stepId => {
+    const ctx = ctxFor(inProgress(), stepId, 'deleted');
+    expect(await cancelAt(stepId, ctx)).toBe('select_capability');
+    expect(ctx.sender.sendText).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('Booking cancelled') }));
+    expect(ctx.session.session_data.booking_id).toBeUndefined();
   });
 
   it.each(['saved_card_prompt', 'confirmation'] as const)('Cancel at %s after payment already confirmed the booking: flow ends, booking kept (payment confirmation replies, as at create_booking)', async stepId => {

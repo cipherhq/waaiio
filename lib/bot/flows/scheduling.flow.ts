@@ -4671,8 +4671,10 @@ export const schedulingFlow: FlowDefinition = {
 
             if (!cancelResult?.length) {
               // Booking is no longer pending — payment may have confirmed it
+              // maybeSingle: a booking that no longer exists reads as null with no error (single() would report it as
+              // an error and strand the customer on "try again")
               const { data: bk, error: readError } = await ctx.supabase.from('bookings')
-                .select('status, deposit_status').eq('id', d.booking_id as string).single();
+                .select('status, deposit_status').eq('id', d.booking_id as string).maybeSingle();
               if (bk?.deposit_status === 'paid' || bk?.status === 'confirmed') {
                 // #389 B1: Stage-3 owns customer confirmation — suppress flow-level sendText
                 return { valid: true, data: { _action: 'already_confirmed' } };
