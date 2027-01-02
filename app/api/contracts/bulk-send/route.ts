@@ -4,6 +4,7 @@ import { createServiceClient } from '@/lib/supabase/service';
 import { requireCapability } from '@/lib/capabilities/api-guard';
 import { ChannelResolver } from '@/lib/channels/channel-resolver';
 import { templateCategory } from '@/lib/channels/send-with-template';
+import { signRequestTemplateName } from '@/lib/channels/sign-template';
 import { logger } from '@/lib/logger';
 import { loadPlatformSettings } from '@/lib/platformSettings';
 
@@ -132,14 +133,20 @@ export async function POST(request: NextRequest) {
       if (resolved) {
         // Try template FIRST (works outside 24h window)
         // #1710: the template goes only with its Meta category (the send guard refuses one without it).
-        const category = resolved.sender.sendTemplate ? await templateCategory(resolved.cloud, CONTRACT_TEMPLATE_NAME) : null;
+        // #1719: on staging, the staging copy of the template (button on the staging site) once approved.
+        const templateName = resolved.sender.sendTemplate
+          ? await signRequestTemplateName(resolved.cloud, CONTRACT_TEMPLATE_NAME) : CONTRACT_TEMPLATE_NAME;
+        const category = resolved.sender.sendTemplate ? await templateCategory(resolved.cloud, templateName) : null;
         if (resolved.sender.sendTemplate && category) {
           try {
+            // The approved template's body is {{1}} signer name, {{2}} business name, {{3}} document
+            // title, and its button needs the token, as the send and resend routes pass them (#1719).
             const result = await resolved.sender.sendTemplate({
               messageCategory: category,
               to: phone,
-              templateName: CONTRACT_TEMPLATE_NAME,
-              templateParams: [biz.name, title, signUrl],
+              templateName,
+              templateParams: [recipient.name || 'there', biz.name, title],
+              buttonParams: [token],
             });
             sent = result.success !== false;
           } catch (tmplErr) {
