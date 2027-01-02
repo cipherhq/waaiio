@@ -46,7 +46,11 @@ const M647_ROLLBACK_IN_TX = read('docs/ops/647-web-bank-service-authority-rollba
 const M650_ROLLBACK_IN_TX = read('docs/ops/650-web-bank-proof-maintenance-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M651_ROLLBACK_IN_TX = read('docs/ops/651-web-bank-provider-credential-fence-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 const M711_ROLLBACK_IN_TX = read('docs/ops/711-customer-fee-web-shop-card-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
+const M723_ROLLBACK_IN_TX = read('docs/ops/723-waaiio-pay-table-bills-rollback.sql').replace(/^(BEGIN|COMMIT);$/gm, '');
 async function undoLaterMigrations(c: pg.PoolClient) {
+  // M723 rewrote cancel_stale_order_atomic in place after M640; its rollback goes first (newest first).
+  const bills = await c.query("SELECT to_regclass('public.table_bills') IS NOT NULL AS present");
+  if (bills.rows[0].present) await c.query(M723_ROLLBACK_IN_TX);
   // M711 rewrote the prepare chain in place; M651's rollback grants EXECUTE on an overload M711
   // drops, so M711's rollback goes first when the database has it (#1608@r6 S3.1c).
   const lined = await c.query("SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace"
