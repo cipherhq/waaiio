@@ -7,6 +7,8 @@
 - is named by `ci.yml` or a CI script it runs; or
 - is imported, directly or indirectly, by any database test (every `*.pg.test.*` / `*-db.test.*` file, since some jobs find them with a glob, and every test `ci.yml` or a CI script names).
 
+The decision runs the base commit's copy of the scope script (`git show <base>:scripts/ci/db-scope.mjs`), never the pull request's own, so a pull request cannot change the rule that decides its own checks. A base without the script (this PR itself) runs everything. Changed and tracked paths are read NUL-separated with git's path quoting off, so a file name with unusual characters matches the rules as stored.
+
 It fails open: a missing base SHA, a failed or empty diff, an unreadable file list or script, an import it cannot resolve, a computed dynamic import, or any error means run everything. Push to main, `workflow_dispatch` and `merge_group` always run everything.
 
 **Files:** `.github/workflows/ci.yml` (db-scope job, `needs`/`if` on the 9 PG jobs, aggregate logic, header note), `scripts/ci/db-scope.mjs` (new), `lib/__tests__/ci-db-scope.test.ts` (new, runs in Main App), `AGENTS.md` (CI process line).

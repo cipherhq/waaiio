@@ -7,7 +7,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { decide, importClosure, insideStringOrComment, namedInCi, namedPaths } from '../../scripts/ci/db-scope.mjs';
+import { changedFilesFromGit, decide, importClosure, insideStringOrComment, listFilesFromGit, namedInCi, namedPaths } from '../../scripts/ci/db-scope.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const ROOT = join(__dirname, '..', '..');
 const CI_PATH = join(ROOT, '.github/workflows/ci.yml');
@@ -292,9 +294,13 @@ describe('ci.yml structure', () => {
     expect(guarded).toBe(PG_JOBS.length);
   });
 
-  it('the db-scope job runs the scope script with the pull request base and head', () => {
+  it('the db-scope job runs the base commit\'s scope script with the pull request base and head, never the PR\'s copy (Graphify 5120388826)', () => {
     const text = jobText('db-scope');
-    expect(text).toContain('node scripts/ci/db-scope.mjs');
+    expect(text).toContain('git show "$BASE_SHA:scripts/ci/db-scope.mjs" > "$SCRIPT"');
+    expect(text).toContain('node "$SCRIPT" --event "$EVENT_NAME" --base "$BASE_SHA" --head "$HEAD_SHA"');
+    expect(text).not.toContain('node scripts/ci/db-scope.mjs');
+    expect(text).toContain('if [ "$EVENT_NAME" != "pull_request" ]; then fail_open');
+    expect(text).toContain('fail_open "scope script not on the base commit"');
     expect(text).toContain('github.event.pull_request.base.sha');
     expect(text).toContain('github.event.pull_request.head.sha');
     expect(text).toMatch(/run_db: \$\{\{ steps\.[a-z-]+\.outputs\.run_db \}\}/);
@@ -305,5 +311,27 @@ describe('ci.yml structure', () => {
     expect(text).toContain('if: always()');
     expect(text).toContain('db-scope');
     expect(text).toContain('not applicable');
+  });
+});
+
+describe('paths with unusual characters are read exactly as stored (Graphify 5120388830)', () => {
+  it('a non-ASCII migration name is matched, not hidden behind git quoting', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'db-scope-quote-'));
+    try {
+      const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'README.md'), 'x');
+      git('add', 'README.md'); git('commit', '-qm', 'base');
+      const base = git('rev-parse', 'HEAD').trim();
+      mkdirSync(join(dir, 'supabase/migrations'), { recursive: true });
+      writeFileSync(join(dir, 'supabase/migrations/900_café.sql'), 'select 1;');
+      git('add', '.'); git('commit', '-qm', 'head');
+      const changed = changedFilesFromGit(base, 'HEAD', dir);
+      expect(changed).toEqual(['supabase/migrations/900_café.sql']);
+      expect(listFilesFromGit(dir)).toContain('supabase/migrations/900_café.sql');
+      expect(pr(changed).runDb).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

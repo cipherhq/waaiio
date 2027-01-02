@@ -179,14 +179,22 @@ function arg(name) {
   return i > 0 ? process.argv[i + 1] : undefined;
 }
 
-function changedFilesFromGit(base, head) {
+// Git quotes a path with unusual characters ("\303\251.sql") unless core.quotePath is off, and a quoted path
+// would match no rule (Graphify 5120388830). NUL-separated, unquoted output gives each path exactly as stored.
+const GIT_PLAIN = ['-c', 'core.quotePath=false'];
+const splitNul = (out) => out.split('\0').filter(Boolean);
+
+export function changedFilesFromGit(base, head, cwd = process.cwd()) {
   if (!base || !head || /^0+$/.test(base)) return null;
   try {
-    const out = execFileSync('git', ['diff', '--name-only', '--no-renames', `${base}...${head}`], { encoding: 'utf8' });
-    return out.split('\n').map((s) => s.trim()).filter(Boolean);
+    return splitNul(execFileSync('git', [...GIT_PLAIN, 'diff', '--name-only', '--no-renames', '-z', `${base}...${head}`], { cwd, encoding: 'utf8' }));
   } catch {
     return null;
   }
+}
+
+export function listFilesFromGit(cwd = process.cwd()) {
+  return splitNul(execFileSync('git', [...GIT_PLAIN, 'ls-files', '-z'], { cwd, encoding: 'utf8' }));
 }
 
 export function main() {
@@ -196,7 +204,7 @@ export function main() {
     const fs = {
       exists: (p) => { try { return statSync(join(root, p)).isFile(); } catch { return false; } },
       read: (p) => readFileSync(join(root, p), 'utf8'),
-      list: () => execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean),
+      list: () => listFilesFromGit(root),
     };
     const ciPath = join(root, '.github/workflows/ci.yml');
     result = decide({

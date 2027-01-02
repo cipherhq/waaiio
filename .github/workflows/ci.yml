@@ -72,9 +72,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The decision runs the scope script from the base commit, never the pull request's own copy, so a pull
+        # request cannot change the rule that decides its own checks (Graphify 5120388826). A base without the
+        # script, any other event, or any failure runs every database job.
         run: |
-          node scripts/ci/db-scope.mjs --event "$EVENT_NAME" --base "$BASE_SHA" --head "$HEAD_SHA" \
-            || { echo "run_db=true" >> "$GITHUB_OUTPUT"; echo "reason=scope script failed" >> "$GITHUB_OUTPUT"; }
+          fail_open() { echo "run_db=true" >> "$GITHUB_OUTPUT"; echo "reason=$1" >> "$GITHUB_OUTPUT"; echo "run_db=true ($1)"; }
+          if [ "$EVENT_NAME" != "pull_request" ]; then fail_open "event $EVENT_NAME runs every job"; exit 0; fi
+          SCRIPT="$RUNNER_TEMP/db-scope-base.mjs"
+          if ! git show "$BASE_SHA:scripts/ci/db-scope.mjs" > "$SCRIPT" 2>/dev/null; then fail_open "scope script not on the base commit"; exit 0; fi
+          node "$SCRIPT" --event "$EVENT_NAME" --base "$BASE_SHA" --head "$HEAD_SHA" || fail_open "scope script failed"
 
   # ── Main Application ──
   main-app:
