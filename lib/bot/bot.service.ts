@@ -141,6 +141,8 @@ import { resolveFlowMenuSelection } from '@/lib/bot/custom-flow/menu';
 const CARD_STEPS = ['save_card_pin', 'verify_card_pin', 'replace_card_pin'];
 
 /** The recurring engine's own reply when setup cannot continue (lib/payments/recurring-setup.ts). */
+/** Owner-approved wording (2027-01-01, #1799): a shop the shared number cannot open because of the customer's own unfinished chat with it. */
+const UNFINISHED_CHAT_LINE = "You have an unfinished chat with this business. Please finish it on the business's own WhatsApp number, or try again later.";
 const RECURRING_TAP_FAILED_TEXT = '⚠️ Something went wrong with the recurring setup.\n👉 Please try again.';
 
 /**
@@ -3574,9 +3576,11 @@ export class BotService {
           } else if (actual === null && current.data.business_id === null && current.data.version === 0
             && current.data.moved === false && !sharedConversation.businessId && !sharedConversation.session
             && sharedConversation.version === 0 && this.messageSender.enterPlatformDiscovery) {
-            // Existing neutral guidance for a fresh platform entry with no selected shop.
+            // Existing neutral guidance for a fresh platform entry with no selected shop. When the refusal came only
+            // from this customer's own unfinished chat with the shop, the Owner's line instead (#1811, decision on #1799).
+            const unfinished = await this.unfinishedChatBlocksSelection(from, businessId, sharedConversation.channelId, session.id);
             this.messageSender.enterPlatformDiscovery();
-            await this.sendPlatformText(from, guidance);
+            await this.sendPlatformText(from, unfinished ? UNFINISHED_CHAT_LINE : guidance);
           } else if (actual && !actual.business_id && actual.whatsapp_number === from && actual.is_active
             && Date.parse(actual.expires_at) > Date.now() && actual.session_data._inbound_channel_id === scope.channelId
             && !actual.session_data._pending_stop && !actual.session_data._pending_stop_choice
@@ -3594,7 +3598,7 @@ export class BotService {
             // holds work, money or a staff chat, or because it belongs to another number). Any other cause of
             // the refusal stays silent, as on main. English only, like the other replies on this path.
             this.messageSender.enterPlatformDiscovery();
-            await this.sendPlatformText(from, 'You have an unfinished chat with this business. Please finish it on the business\'s own WhatsApp number, or try again later.');
+            await this.sendPlatformText(from, UNFINISHED_CHAT_LINE);
           }
           return;
         }
@@ -6883,7 +6887,7 @@ export class BotService {
 
   /**
    * #1790: true only when select_shared_conversation refused this session for its channel stamp alone, and the chat
-   * is really unfinished. The row is this shop's live chat, not stamped with this shared number, while the shop and
+   * is really unfinished. The row is this customer's (whatsapp_number, as M493 matches it) live chat with this shop, not stamped with this shared number, while the shop and
    * the number still pass every other check the function makes (M493). An unstamped row must also hold something,
    * the same conditions that keep it on the insert path: money in progress, linked work or an open staff chat (a
    * row stamped with another number is a real chat there). Any other cause returns false, and so does a failed read
@@ -6891,16 +6895,26 @@ export class BotService {
    * insert path, which kept the row for that reason.
    */
   private async unfinishedChatBlocksSelection(from: string, businessId: string, channelId: string, sessionId: string): Promise<boolean> {
+    try {
+      return await this.unfinishedChatBlocksSelectionUnsafe(from, businessId, channelId, sessionId);
+    } catch (err) {
+      // Only picks the wording of a reply: any failure means "not shown", never a failed message.
+      logger.warn('[BOT] unfinished-chat check failed:', err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }
+
+  private async unfinishedChatBlocksSelectionUnsafe(from: string, businessId: string, channelId: string, sessionId: string): Promise<boolean> {
     const [row, biz, channel] = await Promise.all([
-      this.supabase.from('bot_sessions').select('business_id, is_active, expires_at, current_step, session_data').eq('id', sessionId).maybeSingle(),
+      this.supabase.from('bot_sessions').select('whatsapp_number, business_id, is_active, expires_at, current_step, session_data').eq('id', sessionId).maybeSingle(),
       this.supabase.from('businesses').select('status, wa_method, assigned_channel_id').eq('id', businessId).maybeSingle(),
       this.supabase.from('whatsapp_channels').select('channel_type, is_active, connection_status').eq('id', channelId).maybeSingle(),
     ]);
     if (row.error || biz.error || channel.error || !row.data || !biz.data || !channel.data) return false;
-    const s = row.data as { business_id: string | null; is_active: boolean; expires_at: string | null;
+    const s = row.data as { whatsapp_number: string | null; business_id: string | null; is_active: boolean; expires_at: string | null;
       current_step: string | null; session_data: Record<string, unknown> | null };
     const stamp = s.session_data?._inbound_channel_id ?? null;
-    const blockedByStamp = s.business_id === businessId && s.is_active && !!s.expires_at && Date.parse(s.expires_at) > Date.now()
+    const blockedByStamp = s.whatsapp_number === from && s.business_id === businessId && s.is_active && !!s.expires_at && Date.parse(s.expires_at) > Date.now()
       && stamp !== channelId
       && biz.data.status === 'active' && biz.data.wa_method === 'shared' && biz.data.assigned_channel_id === channelId
       && channel.data.channel_type === 'shared' && channel.data.is_active === true && channel.data.connection_status === 'active';

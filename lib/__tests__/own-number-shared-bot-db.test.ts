@@ -1732,6 +1732,16 @@ describe('#1790: a live chat the shared number cannot select', () => {
     (whatsapp_number, business_id, current_step, session_data, is_active, expires_at)
     VALUES ($1, $2, $4, $3, true, now() + interval '10 minutes') RETURNING id`, [from, shop.id, JSON.stringify(data), step]);
   const rowCount = (id: string) => one<number>('SELECT count(*)::int FROM bot_sessions WHERE id = $1', [id]);
+  /** A booking linked to the chat (only this fixture row skips the triggers). */
+  const linkBooking = async (shop: Shop, from: string, sessionId: string) => {
+    const booking = randomUUID(), c = await pool.connect();
+    try {
+      await c.query('SET session_replication_role = replica');
+      await c.query(`INSERT INTO bookings (id, business_id, user_id, guest_phone, reference_code, date, time, party_size, bot_session_id)
+        VALUES ($1, $2, $3, $4, $5, current_date, '10:00', 1, $6)`, [booking, shop.id, randomUUID(), `+${from}`, `R${booking.slice(0, 8)}`, sessionId]);
+    } finally { await c.query('SET session_replication_role = origin'); c.release(); }
+    return booking;
+  };
 
   it('with no stamp and nothing linked: it is freed, and the code opens a new chat stamped with this number', async () => {
     const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
@@ -1816,6 +1826,21 @@ describe('#1790: a live chat the shared number cannot select', () => {
     expect(await q('SELECT is_active, current_step FROM bot_sessions WHERE id = $1', [old])).toEqual([{ is_active: true, current_step: step }]);
   });
 
+  // #1811 (Owner decision on #1799): a first-time customer, with no shop selected on the shared number yet.
+  it('first-time customer, chat held by a linked booking: told about the unfinished chat, not "selection changed"', async () => {
+    const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
+    await linkBooking(shop, from, old);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([UNFINISHED]);
+    expect(await rowCount(old)).toBe(1);
+  });
+
+  it('first-time customer, chat held by an open staff chat: told about the unfinished chat', async () => {
+    const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
+    await q(`INSERT INTO chat_conversations (business_id, customer_phone, customer_name, status, bot_session_id, last_message_at)
+      VALUES ($1, $2, 'Ada', 'open', $3, now())`, [shop.id, `+${from}`, old]);
+    expect(texts(await text(SHARED, from, shop.code))).toEqual([UNFINISHED]);
+  });
+
   // The check behind the unfinished-chat line (Graphify 5120593288): true only for a chat that really holds something.
   describe('unfinishedChatBlocksSelection', () => {
     const blocks = async (shop: Shop, from: string, id: string) => {
@@ -1843,6 +1868,17 @@ describe('#1790: a live chat the shared number cannot select', () => {
     it('a chat stamped with this number: false (the stamp is not the cause)', async () => {
       const shop = await makeShop(), from = customer();
       expect(await blocks(shop, from, await unstamped(shop, from, { _inbound_channel_id: SHARED.id, payment_reference: 'PAY-1790' }))).toBe(false);
+    });
+
+    it('an unstamped chat holding only linked work (a booking): true (#1811)', async () => {
+      const shop = await makeShop(), from = customer(), old = await unstamped(shop, from);
+      await linkBooking(shop, from, old);
+      expect(await blocks(shop, from, old)).toBe(true);
+    });
+
+    it('another customer\'s chat: false, as M493 matches the phone (#1811)', async () => {
+      const shop = await makeShop(), from = customer();
+      expect(await blocks(shop, customer(), await unstamped(shop, from, { payment_reference: 'PAY-1811' }))).toBe(false);
     });
 
     it('an unstamped chat held by an open staff chat: true', async () => {
